@@ -159,25 +159,25 @@ export function FloorPlan() {
   );
 
   // ---------- Rajzolás ----------
-  const finishDraw = useCallback(
-    (pts: Pt[], closed = false) => {
-      setDraw({ pts: [], typed: '' });
-      if (pts.length < 2) return;
-      const st = useStore.getState();
-      const made: Wall[] = [];
-      const all = st.project.room.walls ?? [];
-      let n = nextWallNumber(all);
-      const seq = closed ? [...pts, pts[0]] : pts;
-      for (let i = 0; i < seq.length - 1; i++) {
-        if (samePt(seq[i], seq[i + 1])) continue;
-        made.push(makeWall(seq[i], seq[i + 1], n++));
-      }
-      if (!made.length) return;
-      st.setWalls((ws) => orientLoops([...ws, ...made]));
-      st.selectWall(made[made.length - 1].id);
-    },
-    [],
-  );
+  /**
+   * A lerakott szakaszok azonnal a tervbe kerülnek (minden kattintás = kész fal), így egy
+   * félrekattintás vagy a lánc lezárása nem tüntetheti el a már megrajzolt falakat.
+   */
+  const commitSegments = useCallback((pairs: [Pt, Pt][]) => {
+    const st = useStore.getState();
+    const made: Wall[] = [];
+    let n = nextWallNumber(st.project.room.walls ?? []);
+    for (const [a, b] of pairs) {
+      if (samePt(a, b)) continue;
+      made.push(makeWall(a, b, n++));
+    }
+    if (!made.length) return;
+    st.setWalls((ws) => orientLoops([...ws, ...made]));
+    st.selectWall(made[made.length - 1].id);
+  }, []);
+
+  /** A rajzolási lánc lezárása: a falak már elkészültek, csak a félig kész vonal tűnik el. */
+  const endDraw = useCallback(() => setDraw({ pts: [], typed: '' }), []);
 
   const placeTyped = useCallback(() => {
     const len = Number(draw.typed.replace(',', '.'));
@@ -188,8 +188,9 @@ export function FloorPlan() {
     const dz = hoverPt.z - a.z;
     const l = Math.hypot(dx, dz) || 1;
     const p = { x: Math.round(a.x + (dx / l) * len), z: Math.round(a.z + (dz / l) * len) };
+    commitSegments([[a, p]]);
     setDraw({ pts: [...pts, p], typed: '' });
-  }, [draw, hoverPt]);
+  }, [draw, hoverPt, commitSegments]);
 
   // Billentyűk rajzolás közben: számok = pontos hossz, Enter = lerakás/befejezés, Esc = befejezés.
   useEffect(() => {
@@ -204,9 +205,9 @@ export function FloorPlan() {
         setDraw((d) => ({ ...d, typed: d.typed.slice(0, -1) }));
       } else if (e.key === 'Enter') {
         if (draw.typed) placeTyped();
-        else finishDraw(draw.pts);
+        else endDraw();
       } else if (e.key === 'Escape') {
-        if (draw.pts.length) finishDraw(draw.pts);
+        if (draw.pts.length) endDraw();
         else setTool('select');
       } else return;
       e.preventDefault();
@@ -214,7 +215,7 @@ export function FloorPlan() {
     };
     window.addEventListener('keydown', onKey, true);
     return () => window.removeEventListener('keydown', onKey, true);
-  }, [tool, draw, placeTyped, finishDraw, setTool]);
+  }, [tool, draw, placeTyped, endDraw, setTool]);
 
   // ---------- Egér ----------
   const onBgDown = (e: RPointerEvent<SVGSVGElement>) => {
@@ -226,14 +227,23 @@ export function FloorPlan() {
     if (e.button !== 0 || tool !== 'draw') return;
     const from = draw.pts[draw.pts.length - 1] ?? null;
     const { p } = snap(toWorld(e.clientX, e.clientY), from, e.altKey || !magnet);
-    // Az első pontra kattintva a lánc bezárul.
-    if (draw.pts.length >= 3 && samePt(p, draw.pts[0], 1)) return finishDraw(draw.pts, true);
-    if (from && samePt(p, from, 1)) return finishDraw(draw.pts);
-    // Meglévő falvégre kattintva (nem az elsőnél) a rajz ott véget ér.
-    const onExisting = draw.pts.length >= 1 && vertices.some((v) => samePt(v, p, 1));
-    const pts = [...draw.pts, p];
-    if (onExisting) return finishDraw(pts);
-    setDraw({ pts, typed: '' });
+    // Első pont: innen indul a lánc (meglévő sarokpont is jó kiindulás).
+    if (!from) {
+      setDraw({ pts: [p], typed: '' });
+      return;
+    }
+    // Ugyanarra a pontra kattintás: itt véget ér a lánc.
+    if (samePt(p, from, 1)) return endDraw();
+    // Az első pontra kattintva a helyiség körbe zárul.
+    if (draw.pts.length >= 3 && samePt(p, draw.pts[0], 1)) {
+      commitSegments([[from, draw.pts[0]]]);
+      return endDraw();
+    }
+    // A szakasz azonnal elkészül: egy későbbi félrekattintás már nem tüntetheti el.
+    commitSegments([[from, p]]);
+    // Meglévő falvégre kattintva a lánc ott véget ér, onnan folytatható.
+    if (vertices.some((v) => samePt(v, p, 1))) return endDraw();
+    setDraw({ pts: [...draw.pts, p], typed: '' });
   };
 
   const onMove = (e: RPointerEvent<SVGSVGElement>) => {
@@ -335,7 +345,7 @@ export function FloorPlan() {
         onPointerMove={onMove}
         onPointerUp={onUp}
         onPointerLeave={() => setHoverPt(null)}
-        onDoubleClick={() => tool === 'draw' && draw.pts.length && finishDraw(draw.pts)}
+        onDoubleClick={() => tool === 'draw' && draw.pts.length > 0 && endDraw()}
       >
         <defs>
           <pattern id="fp-grid-s" width="100" height="100" patternUnits="userSpaceOnUse">
@@ -444,7 +454,7 @@ export function FloorPlan() {
         {tool === 'draw'
           ? draw.pts.length === 0
             ? 'Kattints a fal kezdőpontjára. Meglévő sarokpontra is kezdhetsz.'
-            : `Kattints a következő sarokra, vagy írd be a hosszt mm-ben és nyomj Entert${draw.typed ? ` (${draw.typed} mm)` : ''}. Az első pontra kattintva bezárul, dupla kattintás / Esc: kész.`
+            : `Kattints a következő sarokra, vagy írd be a hosszt mm-ben és nyomj Entert${draw.typed ? ` (${draw.typed} mm)` : ''}. Minden kattintás után a fal azonnal elkészül. Az első pontra kattintva bezárul, Esc / dupla kattintás: a lánc vége.`
           : 'Falra kattintás: kijelölés · fal húzása: kitolás · sarokpont húzása: áthelyezés · nyílás húzása: mozgatás a falon · üres terület: mozgatás, görgő: nagyítás'}
         {!magnet && <b> · Mágnes ki</b>}
       </div>
