@@ -493,3 +493,48 @@ export function nextWallNumber(walls: Wall[]): number {
   while (names.has(`Fal ${n}`)) n++;
   return n;
 }
+
+export interface GridLine {
+  a: Pt;
+  b: Pt;
+  /** Méteres (fő) rácsvonal. */
+  major: boolean;
+}
+
+/**
+ * Padlórács a helyiség alaprajzára vágva: `step` mm-enként vízszintes és függőleges vonalak,
+ * csak a sokszögek belsejében (páros–páratlan szabály, így a lyukak is kimaradnak).
+ */
+export function clippedGrid(polys: Pt[][], step = 100, majorEvery = 10): GridLine[] {
+  const out: GridLine[] = [];
+  const pts = polys.flat();
+  if (!pts.length || step <= 0) return out;
+  // u: a vonalak menti tengely, v: amelyen a vonalak lépkednek.
+  const axis = (vKey: 'x' | 'z') => {
+    const uKey = vKey === 'x' ? 'z' : 'x';
+    const vs = pts.map((p) => p[vKey]);
+    const k0 = Math.ceil(Math.min(...vs) / step);
+    const k1 = Math.floor(Math.max(...vs) / step);
+    for (let k = k0; k <= k1; k++) {
+      const v = k * step;
+      const cuts: number[] = [];
+      for (const poly of polys) {
+        for (let i = 0; i < poly.length; i++) {
+          const p = poly[i];
+          const q = poly[(i + 1) % poly.length];
+          if (p[vKey] <= v === q[vKey] <= v) continue;
+          cuts.push(p[uKey] + ((v - p[vKey]) / (q[vKey] - p[vKey])) * (q[uKey] - p[uKey]));
+        }
+      }
+      cuts.sort((a, b) => a - b);
+      for (let i = 0; i + 1 < cuts.length; i += 2) {
+        if (cuts[i + 1] - cuts[i] < 1e-6) continue;
+        const at = (u: number): Pt => (vKey === 'x' ? { x: v, z: u } : { x: u, z: v });
+        out.push({ a: at(cuts[i]), b: at(cuts[i + 1]), major: k % majorEvery === 0 });
+      }
+    }
+  };
+  axis('x');
+  axis('z');
+  return out;
+}

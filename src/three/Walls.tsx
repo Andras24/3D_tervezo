@@ -1,9 +1,9 @@
 import { Edges } from '@react-three/drei';
 import { useFrame, type ThreeEvent } from '@react-three/fiber';
-import { useMemo, useRef } from 'react';
+import { useEffect, useMemo, useRef } from 'react';
 import * as THREE from 'three';
 import type { Room, Wall, WallOpening } from '../model/types';
-import { cornerFillers, openingTopPath, wallHeight, wallInward, wallLength, wallLoops, wallOutline, wallsBox } from '../model/walls';
+import { clippedGrid, cornerFillers, openingTopPath, wallHeight, wallInward, wallLength, wallLoops, wallOutline, wallsBox } from '../model/walls';
 import { useStore } from '../store';
 
 const MM = 0.001;
@@ -24,21 +24,21 @@ export function RoomView({ room, render }: { room: Room; render: boolean }) {
   const box = wallsBox(walls) ?? { x0: 0, z0: 0, x1: room.width, z1: room.depth };
   const fillers = useMemo(() => cornerFillers(walls), [walls]);
 
+  const floorKey = loops.map((l) => l.pts.map((p) => `${p.x},${p.z}`).join(';')).join('|');
+  const floorPolys = useMemo(
+    () =>
+      loops.length
+        ? loops.map((l) => l.pts)
+        : [[{ x: box.x0, z: box.z0 }, { x: box.x1, z: box.z0 }, { x: box.x1, z: box.z1 }, { x: box.x0, z: box.z1 }]],
+    [floorKey, box.x0, box.x1, box.z0, box.z1], // eslint-disable-line react-hooks/exhaustive-deps
+  );
+
   const floorGeo = useMemo(() => {
-    const shapes = loops.length
-      ? loops.map((l) => new THREE.Shape(l.pts.map((p) => new THREE.Vector2(p.x * MM, -p.z * MM))))
-      : [
-          new THREE.Shape([
-            new THREE.Vector2(box.x0 * MM, -box.z0 * MM),
-            new THREE.Vector2(box.x1 * MM, -box.z0 * MM),
-            new THREE.Vector2(box.x1 * MM, -box.z1 * MM),
-            new THREE.Vector2(box.x0 * MM, -box.z1 * MM),
-          ]),
-        ];
+    const shapes = floorPolys.map((pts) => new THREE.Shape(pts.map((p) => new THREE.Vector2(p.x * MM, -p.z * MM))));
     const g = new THREE.ShapeGeometry(shapes);
     g.rotateX(-Math.PI / 2);
     return g;
-  }, [loops.map((l) => l.pts.map((p) => `${p.x},${p.z}`).join(';')).join('|'), box.x0, box.x1, box.z0, box.z1]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [floorPolys]);
 
   const w = (box.x1 - box.x0) * MM;
   const d = (box.z1 - box.z0) * MM;
@@ -48,7 +48,8 @@ export function RoomView({ room, render }: { room: Room; render: boolean }) {
       <mesh geometry={floorGeo} receiveShadow>
         <meshStandardMaterial color={room.floor} roughness={0.85} />
       </mesh>
-      {!render && (
+      {!render && !roomMode && <FloorGrid polys={floorPolys} />}
+      {!render && roomMode && (
         <gridHelper
           args={[Math.max(w, d) + 2, Math.round(Math.max(w, d) + 2) * 10, '#b3aa9c', '#d6cfc4']}
           position={[(box.x0 * MM + box.x1 * MM) / 2, -0.002, (box.z0 * MM + box.z1 * MM) / 2]}
@@ -60,6 +61,35 @@ export function RoomView({ room, render }: { room: Room; render: boolean }) {
         ))}
       {room.showWalls &&
         fillers.map((f, i) => <CornerFiller key={i} pts={f.pts} height={f.height(room)} color={room.wall} ids={f.ids} />)}
+    </group>
+  );
+}
+
+/**
+ * Padlórács csak a helyiségen belül (falszerkesztésen kívül): 10 cm-es vonalak, méterenként
+ * erősebb vonallal, a padló körvonalára vágva.
+ */
+function FloorGrid({ polys }: { polys: { x: number; z: number }[][] }) {
+  const [minor, major] = useMemo(() => {
+    const lines = clippedGrid(polys, 100, 10);
+    const geo = (sel: boolean) => {
+      const arr: number[] = [];
+      for (const l of lines) if (l.major === sel) arr.push(l.a.x * MM, 0, l.a.z * MM, l.b.x * MM, 0, l.b.z * MM);
+      const g = new THREE.BufferGeometry();
+      g.setAttribute('position', new THREE.Float32BufferAttribute(arr, 3));
+      return g;
+    };
+    return [geo(false), geo(true)];
+  }, [polys]);
+  useEffect(() => () => { minor.dispose(); major.dispose(); }, [minor, major]);
+  return (
+    <group position={[0, 0.0015, 0]}>
+      <lineSegments geometry={minor}>
+        <lineBasicMaterial color="#d6cfc4" />
+      </lineSegments>
+      <lineSegments geometry={major}>
+        <lineBasicMaterial color="#b3aa9c" />
+      </lineSegments>
     </group>
   );
 }

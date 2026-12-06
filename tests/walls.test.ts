@@ -3,6 +3,7 @@ import { findRal, parseHex } from '../src/ui/ColorField';
 import { normalizeRoom } from '../src/model/normalize';
 import {
   addOpening,
+  clippedGrid,
   cornerAngle,
   cornerFillers,
   flipWall,
@@ -131,5 +132,33 @@ describe('színek', () => {
     expect(parseHex('abc')).toBe('#aabbcc');
     expect(parseHex('#F3F1ED')).toBe('#f3f1ed');
     expect(parseHex('xyz')).toBeNull();
+  });
+});
+
+describe('clippedGrid', () => {
+  it('a téglalapon belül marad, és 100 mm-enként húz vonalat', () => {
+    const lines = clippedGrid([[{ x: 0, z: 0 }, { x: 1000, z: 0 }, { x: 1000, z: 500 }, { x: 0, z: 500 }]]);
+    // A felső szélre (x = 1000, z = 500) eső vonal a fal síkjára esik, az kimarad.
+    expect(lines.filter((l) => l.a.x === l.b.x)).toHaveLength(10);
+    expect(lines.filter((l) => l.a.z === l.b.z)).toHaveLength(5);
+    for (const l of lines) for (const p of [l.a, l.b]) {
+      expect(p.x).toBeGreaterThanOrEqual(0);
+      expect(p.x).toBeLessThanOrEqual(1000);
+      expect(p.z).toBeGreaterThanOrEqual(0);
+      expect(p.z).toBeLessThanOrEqual(500);
+    }
+    expect(lines.filter((l) => l.major).map((l) => l.a.x === l.b.x ? l.a.x : l.a.z).sort()).toEqual([0, 0]);
+  });
+
+  it('L-alaprajzon a kivágott sarokba nem rajzol', () => {
+    const L = [{ x: 0, z: 0 }, { x: 2000, z: 0 }, { x: 2000, z: 1000 }, { x: 1000, z: 1000 }, { x: 1000, z: 2000 }, { x: 0, z: 2000 }];
+    const lines = clippedGrid([L]);
+    const inCut = (p: { x: number; z: number }) => p.x > 1000 + 1e-6 && p.z > 1000 + 1e-6;
+    for (const l of lines) {
+      const mid = { x: (l.a.x + l.b.x) / 2, z: (l.a.z + l.b.z) / 2 };
+      expect(inCut(mid)).toBe(false);
+    }
+    const x1500 = lines.find((l) => l.a.x === 1500 && l.b.x === 1500)!;
+    expect(Math.max(x1500.a.z, x1500.b.z)).toBe(1000);
   });
 });
