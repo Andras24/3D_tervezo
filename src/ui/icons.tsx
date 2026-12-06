@@ -40,9 +40,9 @@ export const Icon = {
   ),
   header: () => (
     <svg {...P}>
-      <path d="M3 3h18" />
-      <rect x="5" y="3" width="14" height="6" fill="currentColor" fillOpacity="0.25" />
-      <path d="M5 9v12M19 9v12M3 21h18" strokeDasharray="2 2" />
+      <rect x="5" y="3" width="14" height="5" fill="currentColor" fillOpacity="0.25" />
+      <path d="M5 21V8h14v13" />
+      <path d="M3 21h18" />
     </svg>
   ),
   split: () => (

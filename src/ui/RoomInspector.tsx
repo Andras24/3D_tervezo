@@ -4,6 +4,8 @@ import {
   addOpening,
   cornerAngle,
   flipWall,
+  HEADER_DEFAULT,
+  headerHeight,
   lShapeWalls,
   makeWall,
   nextWallNumber,
@@ -42,7 +44,7 @@ const OPENING_TYPES: { type: OpeningType; icon: ReactNode; hint: string }[] = [
   { type: 'window', icon: <Icon.window />, hint: 'Ablak parapet- és nyílásmagassággal' },
   { type: 'door', icon: <Icon.doorOpening />, hint: 'Ajtó nyitásiránnyal, vagy ajtólap nélküli átjáró' },
   { type: 'arch', icon: <Icon.arch />, hint: 'Boltíves átjáró, állítható ívmagassággal' },
-  { type: 'header', icon: <Icon.header />, hint: 'Felső összekötő elem / koffer: megadott magasságtól a plafonig' },
+  { type: 'header', icon: <Icon.header />, hint: 'Egyenes tetejű átjáró, fölötte állítható magasságú felső elem (szemöldök)' },
 ];
 
 // ---------------------------------------------------------------------------
@@ -224,7 +226,7 @@ function WallInspector({ wall, room }: { wall: Wall; room: Room }) {
                     <span className="wr-icon">{OPENING_TYPES.find((t) => t.type === o.type)?.icon}</span>
                     <span className="wr-name">{OPENING_LABEL[o.type]}</span>
                     <span className="wr-meta">
-                      {o.type === 'header' ? `${o.width} sz. · ${o.bottom} mm-től` : `${o.width}×${o.height}`}
+                      {o.type === 'header' ? `${o.width}×${o.height} · felső ${headerHeight(o, wallHeight(wall, room))}` : `${o.width}×${o.height}`}
                     </span>
                   </button>
                 ))}
@@ -383,7 +385,7 @@ function OpeningEditor({ wall, room, o }: { wall: Wall; room: Room; o: WallOpeni
               title={t.hint}
               onClick={() => {
                 if (t.type === o.type) return;
-                const base = { window: { bottom: 900, height: 1200 }, door: { bottom: 0, height: 2100, leaf: true, hinge: 'left' as const, swing: 'in' as const }, arch: { bottom: 0, height: 2300, rise: 300 }, header: { bottom: Math.max(0, H - 300), depth: 350 } }[t.type];
+                const base = { window: { bottom: 900, height: 1200 }, door: { bottom: 0, height: 2100, leaf: true, hinge: 'left' as const, swing: 'in' as const }, arch: { bottom: 0, height: 2300, rise: 300 }, header: { bottom: 0, height: Math.max(500, H - HEADER_DEFAULT) } }[t.type];
                 patch({ type: t.type, ...base });
               }}
             >
@@ -500,25 +502,25 @@ function OpeningEditor({ wall, room, o }: { wall: Wall; room: Room; o: WallOpeni
       )}
 
       {o.type === 'header' && (
-        <Section title="Felső elem (koffer, szemöldök)">
-          <div className="grid2">
-            <NumberField label="Alsó éle a padlótól" value={o.bottom} min={0} max={H - 10} onChange={(v) => patch({ bottom: v! })} />
-            <NumberField label="Kinyúlás a faltól" value={o.depth ?? 0} min={10} max={3000} onChange={(v) => patch({ depth: v! })} />
+        <Section title="Felső elem (szemöldök)">
+          <div className="grid3">
+            <NumberField label="Felső elem magassága" value={headerHeight(o, H)} min={10} max={H - o.bottom - 500} onChange={(v) => patch({ height: Math.max(500, H - o.bottom - v!) })} />
+            <NumberField label="Átjáró magassága" value={o.height} min={500} max={H - o.bottom - 10} onChange={(v) => patch({ height: v! })} />
+            <NumberField label="Alsó él" value={o.bottom} min={0} max={H - o.height - 10} onChange={(v) => patch({ bottom: v! })} />
           </div>
-          <p className="muted small">
-            A plafonig ér: {H - o.bottom} mm magas. Felső szekrények fölé, gerendához vagy két fal közti összekötéshez.
-          </p>
           <div className="quick-row">
+            {[100, 200, 300, 400, 500].filter((h) => H - o.bottom - h >= 500).map((h) => (
+              <button key={h} className={`chip ${headerHeight(o, H) === h ? 'on' : ''}`} onClick={() => patch({ height: H - o.bottom - h })}>
+                {h} mm
+              </button>
+            ))}
             <button className="chip" onClick={() => patch({ width: L, offset: 0 })}>
               Teljes falhosszon
             </button>
-            {[2100, 2200, 2300].filter((h) => h < H).map((h) => (
-              <button key={h} className={`chip ${o.bottom === h ? 'on' : ''}`} onClick={() => patch({ bottom: h })}>
-                {h} mm-től
-              </button>
-            ))}
           </div>
-          <ColorField label="Szín" value={o.color ?? null} allowDefault defaultLabel="Mint a fal" defaultValue={wall.color ?? room.wall} swatches={WALL_SWATCHES} onChange={(v) => patch({ color: v })} />
+          <p className="muted small">
+            Egyenes tetejű átjáró a falban; fölötte a plafonig {headerHeight(o, H)} mm magas falsáv a felső elem.
+          </p>
         </Section>
       )}
 
@@ -585,8 +587,8 @@ function WallElevation({ wall, room, selectedId }: { wall: Wall; room: Room; sel
               openings: w.openings.map((x) => {
                 if (x.id !== drag.id) return x;
                 const offset = Math.max(0, Math.min(L - x.width, q(drag.off0 + (e.clientX - drag.sx) * k)));
-                const canV = x.type === 'window' || x.type === 'header';
-                const maxB = x.type === 'header' ? H - 10 : H - x.height;
+                const canV = x.type === 'window';
+                const maxB = H - x.height;
                 const bottom = canV ? Math.max(0, Math.min(maxB, q(drag.bot0 - (e.clientY - drag.sy) * k))) : x.bottom;
                 return { ...x, offset, bottom };
               }),
@@ -635,29 +637,25 @@ function WallElevation({ wall, room, selectedId }: { wall: Wall; room: Room; sel
     >
       <rect x={-padL} y={Y(0)} width={vbW} height={padB} fill="#efe9df" />
       <path d={path(outer) + ' ' + holes.map((h) => path(h)).join(' ')} fill={wall.color ?? room.wall} fillRule="evenodd" stroke="#4a443d" strokeWidth={1.5 * px} />
-      {/* Felső elemek */}
+      {/* Felső elemek: a nyílás fölötti falsáv kiemelve */}
       {wall.openings
-        .filter((o) => o.type === 'header')
-        .map((o) => (
-          <rect
-            key={o.id}
-            x={o.offset}
-            y={0}
-            width={o.width}
-            height={Math.max(0, H - o.bottom)}
-            fill={o.color ?? '#d8d1c6'}
-            fillOpacity={0.85}
-            stroke={o.id === selectedId ? ACCENT : '#6d665c'}
-            strokeWidth={(o.id === selectedId ? 2.5 : 1.2) * px}
-            strokeDasharray={`${5 * px} ${3 * px}`}
-            style={{ cursor: 'move' }}
-            onPointerDown={onDown(o)}
-          />
-        ))}
-      {/* Nyílások (kattintható felület) */}
-      {wall.openings
-        .filter((o) => o.type !== 'header')
+        .filter((o) => o.type === 'header' && headerHeight(o, H) > 0)
         .map((o) => {
+          const on = o.id === selectedId;
+          const top = o.bottom + o.height;
+          return (
+            <g key={o.id} onPointerDown={onDown(o)} style={{ cursor: 'ew-resize' }}>
+              <rect x={o.offset} y={Y(H)} width={o.width} height={H - top} fill={ACCENT} fillOpacity={on ? 0.28 : 0.14} stroke={on ? ACCENT : '#6d665c'} strokeWidth={(on ? 2 : 1) * px} strokeDasharray={`${5 * px} ${3 * px}`} />
+              {H - top > 12 * px && (
+                <text x={o.offset + o.width / 2} y={Y((top + H) / 2)} fontSize={8 * px} textAnchor="middle" dominantBaseline="middle" fill={on ? ACCENT : '#6d665c'} fontWeight={600}>
+                  Felső elem
+                </text>
+              )}
+            </g>
+          );
+        })}
+      {/* Nyílások (kattintható felület) */}
+      {wall.openings.map((o) => {
           const top = Math.min(o.bottom + o.height, H);
           const on = o.id === selectedId;
           const pts = [{ x: o.offset, z: o.bottom }, ...openingTopPath(o, top, true), { x: o.offset + o.width, z: o.bottom }];
@@ -684,7 +682,7 @@ function WallElevation({ wall, room, selectedId }: { wall: Wall; room: Room; sel
                 />
               )}
               <text x={o.offset + o.width / 2} y={Y((o.bottom + top) / 2)} fontSize={9 * px} textAnchor="middle" dominantBaseline="middle" fill={on ? ACCENT : '#7d766c'} fontWeight={600}>
-                {OPENING_LABEL[o.type]}
+                {o.type === 'header' ? 'Átjáró' : OPENING_LABEL[o.type]}
               </text>
             </g>
           );
@@ -699,14 +697,9 @@ function WallElevation({ wall, room, selectedId }: { wall: Wall; room: Room; sel
           {sel.offset > 0 && dimH(0, sel.offset, Y(0) + padB * 0.35, `${Math.round(sel.offset)}`, ACCENT)}
           {dimH(sel.offset, sel.offset + sel.width, Y(0) + padB * 0.35, `${sel.width}`, ACCENT)}
           {L - sel.offset - sel.width > 1 && dimH(sel.offset + sel.width, L, Y(0) + padB * 0.35, `${Math.round(L - sel.offset - sel.width)}`, ACCENT)}
-          {sel.type === 'header'
-            ? dimV(sel.offset + sel.width + 10 * px, Y(sel.bottom), Y(0), `${sel.bottom}`, ACCENT)
-            : (
-              <>
-                {sel.bottom > 0 && dimV(sel.offset + sel.width + 10 * px, Y(0), Y(sel.bottom), `${sel.bottom}`, ACCENT)}
-                {dimV(sel.offset + sel.width + 10 * px, Y(sel.bottom), Y(Math.min(H, sel.bottom + sel.height)), `${sel.height}`, ACCENT)}
-              </>
-            )}
+          {sel.bottom > 0 && dimV(sel.offset + sel.width + 10 * px, Y(0), Y(sel.bottom), `${sel.bottom}`, ACCENT)}
+          {dimV(sel.offset + sel.width + 10 * px, Y(sel.bottom), Y(Math.min(H, sel.bottom + sel.height)), `${sel.height}`, ACCENT)}
+          {sel.type === 'header' && headerHeight(sel, H) > 0 && dimV(sel.offset + sel.width + 10 * px, Y(sel.bottom + sel.height), Y(H), `${headerHeight(sel, H)}`, ACCENT)}
         </g>
       )}
     </svg>
@@ -734,8 +727,8 @@ function OpeningThumb({ type }: { type: OpeningType }) {
       {type === 'arch' && <path d="M20 44V24a12 12 0 0 1 24 0v20" fill="#fbfaf8" stroke="#4a443d" strokeWidth="2" />}
       {type === 'header' && (
         <>
-          <rect x="12" y="4" width="40" height="10" fill={ACCENT} fillOpacity="0.35" stroke="#4a443d" strokeWidth="2" />
-          <path d="M12 14v30M52 14v30" stroke="#8d857a" strokeWidth="1" strokeDasharray="3 2" />
+          <rect x="18" y="4" width="28" height="10" fill={ACCENT} fillOpacity="0.35" />
+          <path d="M18 44V14h28v30" fill="#fbfaf8" stroke="#4a443d" strokeWidth="2" />
         </>
       )}
     </svg>

@@ -508,17 +508,6 @@ function WallShape({
         const stroke = on ? ACCENT : '#3b352f';
         const a = o.offset;
         const b = o.offset + o.width;
-        if (o.type === 'header') {
-          const dep = o.depth ?? 0;
-          return (
-            <g key={o.id} onPointerDown={interactive ? onOpeningDown(o) : undefined} style={{ cursor: interactive ? 'ew-resize' : undefined }}>
-              <polygon points={poly([P(a, 0), P(b, 0), P(b, dep), P(a, dep)])} fill={on ? '#fed7aa' : '#ffffff'} fillOpacity={0.7} stroke={stroke} strokeWidth={1.5 * px} strokeDasharray={`${6 * px} ${4 * px}`} />
-              <line x1={P(a, 0).x} y1={P(a, 0).z} x2={P(b, dep).x} y2={P(b, dep).z} stroke={stroke} strokeWidth={px} strokeDasharray={`${3 * px} ${3 * px}`} />
-              <line x1={P(b, 0).x} y1={P(b, 0).z} x2={P(a, dep).x} y2={P(a, dep).z} stroke={stroke} strokeWidth={px} strokeDasharray={`${3 * px} ${3 * px}`} />
-              <title>{`Felső elem ${o.bottom} mm-től a plafonig – húzd a mozgatáshoz`}</title>
-            </g>
-          );
-        }
         const gap = [P(a, 0.5), P(b, 0.5), P(b, -t - 0.5), P(a, -t - 0.5)];
         return (
           <g key={o.id} onPointerDown={interactive ? onOpeningDown(o) : undefined} style={{ cursor: interactive ? 'ew-resize' : undefined }}>
@@ -527,6 +516,12 @@ function WallShape({
               <>
                 <line x1={P(a, -t * 0.4).x} y1={P(a, -t * 0.4).z} x2={P(b, -t * 0.4).x} y2={P(b, -t * 0.4).z} stroke={stroke} strokeWidth={1.2 * px} />
                 <line x1={P(a, -t * 0.6).x} y1={P(a, -t * 0.6).z} x2={P(b, -t * 0.6).x} y2={P(b, -t * 0.6).z} stroke={stroke} strokeWidth={1.2 * px} />
+              </>
+            )}
+            {o.type === 'header' && (
+              <>
+                <line x1={P(a, 0).x} y1={P(a, 0).z} x2={P(b, 0).x} y2={P(b, 0).z} stroke={stroke} strokeWidth={1.2 * px} strokeDasharray={`${6 * px} ${4 * px}`} />
+                <line x1={P(a, -t).x} y1={P(a, -t).z} x2={P(b, -t).x} y2={P(b, -t).z} stroke={stroke} strokeWidth={1.2 * px} strokeDasharray={`${6 * px} ${4 * px}`} />
               </>
             )}
             {o.type === 'arch' && <line x1={P(a, -t / 2).x} y1={P(a, -t / 2).z} x2={P(b, -t / 2).x} y2={P(b, -t / 2).z} stroke={stroke} strokeWidth={1.2 * px} strokeDasharray={`${6 * px} ${4 * px}`} />}

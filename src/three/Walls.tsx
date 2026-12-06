@@ -183,11 +183,6 @@ function OpeningMesh({ o, wall, room, H, L, selected, roomMode }: { o: WallOpeni
   const edge = selected ? ACCENT : undefined;
   void room;
 
-  if (o.type === 'header') {
-    const dep = Math.max(1, o.depth ?? 0);
-    const bottom = Math.min(o.bottom, H - 1);
-    return <Box x0={a} x1={b} y0={bottom} y1={H} z0={0} z1={dep} color={o.color ?? wall.color ?? room.wall} onClick={onClick} edges={edge} />;
-  }
   const top = Math.min(o.bottom + o.height, H - 1);
   if (o.type === 'window') {
     const fc = o.color ?? '#ffffff';
@@ -225,7 +220,8 @@ function OpeningMesh({ o, wall, room, H, L, selected, roomMode }: { o: WallOpeni
       </group>
     );
   }
-  // Boltív: a fal nyílása elég, kijelöléskor körvonal.
+  // Boltív és felső elem: a fal nyílása elég (a felső elem a nyílás fölötti falsáv),
+  // kijelöléskor körvonal.
   if (selected) {
     const pts = openingTopPath(o, top, true);
     const line = [new THREE.Vector3(a * MM, 0, 0), ...pts.map((p) => new THREE.Vector3(p.x * MM, p.z * MM, 0)), new THREE.Vector3(b * MM, 0, 0)];

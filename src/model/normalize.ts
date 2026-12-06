@@ -1,6 +1,6 @@
 import { ALL_PARTS, cloneConstruction, defaultHardwareChoice, defaultRuleSets, sameConstruction } from './defaults';
 import type { Cabinet, Hardware, Material, Project, Room } from './types';
-import { rectWalls, syncRoomBox } from './walls';
+import { migrateHeader, rectWalls, syncRoomBox } from './walls';
 
 /**
  * Régebbi (1. lépésben készült) tervek kiegészítése az új mezőkkel, és a
@@ -74,7 +74,7 @@ export function normalizeRoom(r: Room | undefined): Room {
     thickness: w.thickness ?? 120,
     height: w.height ?? null,
     color: w.color ?? null,
-    openings: Array.isArray(w.openings) ? w.openings : [],
+    openings: Array.isArray(w.openings) ? w.openings.map(migrateHeader) : [],
   }));
   return syncRoomBox(room);
 }

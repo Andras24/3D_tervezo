@@ -219,11 +219,14 @@ export interface WallOpening {
   offset: number;
   width: number;
   /**
-   * Alsó él a padlótól: ablaknál a parapet (mellvéd) magassága, ajtónál és boltívnél
-   * általában 0, felső elemnél ettől a magasságtól ér fel a plafonig.
+   * Alsó él a padlótól: ablaknál a parapet (mellvéd) magassága, ajtónál, boltívnél és
+   * felső elemnél általában 0.
    */
   bottom: number;
-  /** A nyílás magassága (ablak, ajtó; boltívnél az ív tetejéig). Felső elemnél nem használt. */
+  /**
+   * A nyílás magassága (ablak, ajtó; boltívnél az ív tetejéig). Felső elemnél az egyenes
+   * tetejű átjáró magassága: fölötte a plafonig a fal maga a felső elem (szemöldök).
+   */
   height: number;
   /** Boltív: az ív magassága (a nyílás tetején; szélesség/2 = félkörív). */
   rise?: number;
@@ -232,9 +235,9 @@ export interface WallOpening {
   swing?: 'in' | 'out';
   /** Ajtó: van-e ajtólap (hamis = csak nyílás, átjáró). */
   leaf?: boolean;
-  /** Felső elem: kinyúlás a faltól a helyiség felé (mm). */
+  /** Régi, falból kinyúló felső elem mélysége; betöltéskor átjáróvá alakul, már nem használt. */
   depth?: number;
-  /** Ajtólap / ablakkeret / felső elem színe (null = alapértelmezett). */
+  /** Ajtólap / ablakkeret színe (null = alapértelmezett). */
   color?: string | null;
 }
 

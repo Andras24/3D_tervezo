@@ -4,11 +4,14 @@ import { cpSync, mkdirSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 // Ebben a kiadásban mit kell feltölteni / lefuttatni (minden kiadásnál frissítendő).
-const MOST = `EBBEN A FRISSÍTÉSBEN (a padló rácsa csak a helyiségen belül látszik; falszerkesztés közben marad a nagy rács)
+const MOST = `EBBEN A FRISSÍTÉSBEN
+    - Felső elem: a falból kinyúló doboz helyett egyenes tetejű átjáró a falban (mint a boltív,
+      csak egyenes tetővel); fölötte a falsáv a felső elem, a magassága megadható.
+      A régi tervek felső elemei betöltéskor automatikusan átjáróvá alakulnak.
+    - A padló rácsa csak a helyiségen belül látszik; falszerkesztés közben marad a nagy rács.
     - Csak az 1_webtarhely_aldomain/ tartalmát kell feltölteni (felülírva a régit).
     - A CRM fájl és az adatbázis NEM változott, SQL-t most nem kell futtatni.
-    - Benne van az előző frissítés is (helyiség szerkesztő: falak, sarokszög, nyílások, színek),
-      így ha az még nem került fel, ezzel együtt az is felkerül.
+    - Benne van az előző frissítés is (helyiség szerkesztő: falak, sarokszög, nyílások, színek).
 `;
 
 const out = 'release';

@@ -328,7 +328,7 @@ function RoomTools() {
         <Tool icon={<Icon.window />} label="Ablak" title={noWall ? needWall : 'Ablak a fal közepére (utána húzható)'} disabled={noWall} onClick={() => add('window')} />
         <Tool icon={<Icon.doorOpening />} label="Ajtó" title={noWall ? needWall : 'Ajtó vagy átjáró'} disabled={noWall} onClick={() => add('door')} />
         <Tool icon={<Icon.arch />} label="Boltív" title={noWall ? needWall : 'Boltíves átjáró'} disabled={noWall} onClick={() => add('arch')} />
-        <Tool icon={<Icon.header />} label="Felső elem" title={noWall ? needWall : 'Felső összekötő elem / koffer a megadott magasságtól a plafonig'} disabled={noWall} onClick={() => add('header')} />
+        <Tool icon={<Icon.header />} label="Felső elem" title={noWall ? needWall : 'Egyenes tetejű átjáró, fölötte állítható magasságú felső elem (szemöldök)'} disabled={noWall} onClick={() => add('header')} />
       </Group>
       <Group label="Alaprajz minta">
         <Tool icon={<Icon.rectRoom />} label="Téglalap" title="Négy fal a jelenlegi befoglaló mérettel (Ctrl+Z-vel visszavonható)" onClick={() => {

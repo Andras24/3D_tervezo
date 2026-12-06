@@ -322,6 +322,9 @@ export const OPENING_LABEL: Record<OpeningType, string> = {
   header: 'Felső elem',
 };
 
+/** Új felső elem alapértelmezett magassága (a plafontól lefelé, mm). */
+export const HEADER_DEFAULT = 300;
+
 export function defaultOpening(type: OpeningType, roomHeight: number): Omit<WallOpening, 'id' | 'offset'> {
   switch (type) {
     case 'window':
@@ -331,14 +334,14 @@ export function defaultOpening(type: OpeningType, roomHeight: number): Omit<Wall
     case 'arch':
       return { type, width: 1000, bottom: 0, height: 2300, rise: 300 };
     case 'header':
-      return { type, width: 1200, bottom: Math.max(0, roomHeight - 300), height: 0, depth: 350, color: null };
+      return { type, width: 1200, bottom: 0, height: Math.max(500, roomHeight - HEADER_DEFAULT) };
   }
 }
 
 /** Az első szabad hely a falon, ahová a nyílás befér (a fal közepéhez legközelebb). */
 export function freeOffset(w: Wall, width: number, ignoreId?: string): number {
   const L = wallLength(w);
-  const busy = w.openings.filter((o) => o.id !== ignoreId && o.type !== 'header').map((o) => [o.offset, o.offset + o.width] as const);
+  const busy = w.openings.filter((o) => o.id !== ignoreId).map((o) => [o.offset, o.offset + o.width] as const);
   const fits = (x: number) => x >= 0 && x + width <= L && busy.every(([a, b]) => x + width <= a + 0.5 || x >= b - 0.5);
   const center = Math.round((L - width) / 2);
   if (fits(center)) return center;
@@ -358,8 +361,25 @@ export function addOpening(w: Wall, type: OpeningType, roomHeight: number): { wa
 }
 
 /** A nyílás felső élének magassága. */
-export function openingTop(o: WallOpening, wallH: number): number {
-  return o.type === 'header' ? wallH : o.bottom + o.height;
+export function openingTop(o: WallOpening): number {
+  return o.bottom + o.height;
+}
+
+/** Felső elem: a nyílás fölötti falsáv magassága a plafonig (mm). */
+export function headerHeight(o: WallOpening, wallH: number): number {
+  return Math.max(0, wallH - o.bottom - o.height);
+}
+
+/**
+ * Régi felső elem (falból kinyúló koffer, `bottom`-tól a plafonig) átalakítása egyenes
+ * tetejű átjáróvá: az átjáró a padlótól a régi alsó élig ér, fölötte marad a fal.
+ */
+export function migrateHeader(o: WallOpening): WallOpening {
+  if (o.type !== 'header' || o.height > 0) return o;
+  const out: WallOpening = { ...o, bottom: 0, height: Math.max(0, o.bottom) };
+  delete out.depth;
+  delete out.color;
+  return out;
 }
 
 /** Figyelmeztetések a falhoz (nyílás kilóg, átfed, túl magas). */
@@ -367,12 +387,12 @@ export function wallWarnings(w: Wall, room: Room): string[] {
   const out: string[] = [];
   const L = wallLength(w);
   const H = wallHeight(w, room);
-  const holes = w.openings.filter((o) => o.type !== 'header');
+  const holes = w.openings;
   for (const o of w.openings) {
     const name = OPENING_LABEL[o.type];
     if (o.offset < 0 || o.offset + o.width > L + 0.5) out.push(`${name}: kilóg a falból (a fal ${Math.round(L)} mm hosszú).`);
-    if (o.type !== 'header' && o.bottom + o.height > H) out.push(`${name}: magasabb, mint a fal (${H} mm).`);
-    if (o.type === 'header' && o.bottom >= H) out.push(`${name}: az alsó éle a plafon fölött van.`);
+    if (o.type === 'header' && o.bottom + o.height >= H) out.push(`${name}: az átjáró eléri a plafont, nem marad felső elem.`);
+    else if (o.bottom + o.height > H) out.push(`${name}: magasabb, mint a fal (${H} mm).`);
     if (o.type === 'arch' && (o.rise ?? 0) > o.height) out.push(`${name}: az ív magasabb, mint a nyílás.`);
   }
   for (let i = 0; i < holes.length; i++)
@@ -395,7 +415,6 @@ export function wallOutline(w: Wall, room: Room): { outer: Pt[]; holes: Pt[][] }
   const L = wallLength(w);
   const H = wallHeight(w, room);
   const cut = w.openings
-    .filter((o) => o.type !== 'header')
     .map((o) => ({ ...o, offset: Math.max(0, o.offset), width: Math.min(o.width, L - Math.max(0, o.offset)) }))
     .filter((o) => o.width > 1 && o.height > 1 && o.bottom < H - 1);
   const floorCuts = cut.filter((o) => o.bottom <= 0.5).sort((a, b) => a.offset - b.offset);

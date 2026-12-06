@@ -7,6 +7,7 @@ import {
   cornerAngle,
   cornerFillers,
   flipWall,
+  headerHeight,
   makeWall,
   orientLoops,
   rectWalls,
@@ -160,5 +161,29 @@ describe('clippedGrid', () => {
     }
     const x1500 = lines.find((l) => l.a.x === 1500 && l.b.x === 1500)!;
     expect(Math.max(x1500.a.z, x1500.b.z)).toBe(1000);
+  });
+});
+
+describe('felső elem (egyenes tetejű átjáró)', () => {
+  it('új felső elem: padlótól induló átjáró, fölötte 300 mm-es falsáv', () => {
+    const r = room();
+    const { wall, id } = addOpening(r.walls![0], 'header', r.height);
+    const o = wall.openings.find((x) => x.id === id)!;
+    expect(o.bottom).toBe(0);
+    expect(headerHeight(o, 2600)).toBe(300);
+    // A fal körvonala a padlótól 2300 mm-ig bevágva, egyenes tetővel.
+    const { outer } = wallOutline(wall, r);
+    expect(outer).toContainEqual({ x: o.offset, z: 2300 });
+    expect(outer).toContainEqual({ x: o.offset + o.width, z: 2300 });
+    expect(outer).toContainEqual({ x: o.offset, z: 0 });
+  });
+
+  it('a régi, falból kinyúló felső elemből betöltéskor átjáró lesz', () => {
+    const r = room();
+    r.walls![0] = { ...r.walls![0], openings: [{ id: 'h', type: 'header', offset: 500, width: 1200, bottom: 2200, height: 0, depth: 350, color: null }] };
+    const o = normalizeRoom(r).walls![0].openings[0];
+    expect(o).toMatchObject({ type: 'header', bottom: 0, height: 2200 });
+    expect(o.depth).toBeUndefined();
+    expect(headerHeight(o, 2600)).toBe(400);
   });
 });
