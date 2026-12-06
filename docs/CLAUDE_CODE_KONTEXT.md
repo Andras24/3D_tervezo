@@ -18,7 +18,7 @@ legyen, ahol abbamaradt.
 
 András saját böngészős 3D bútortervezője, a Polyboard logikájával és munkafolyamatával, de
 modern, saját látvánnyal. Stack: React/Vite/Three.js + zustand, PHP/MySQL. Élő:
-https://3d.hegebutor.hu. Forrás: ez a mappa, nem git repo. Minden szöveg magyarul.
+https://3d.hegebutor.hu. Forrás: ez a mappa (2026-12-06 óta git repo). Minden szöveg magyarul.
 
 Kiadási rend: `npm run package` → `release/1_webtarhely_aldomain`, `release/2_crm`,
 `release/3_adatbazis` (sorszámozott SQL, következő: 005), `release/OLVASS_EL.txt`
@@ -108,6 +108,6 @@ A munkamenet-összefoglaló (2026-12-04 21:09) után a projekt tovább fejlődö
 
 ## Munkamód
 
-A mappa nincs verziókezelés alatt (nem git repo), és a fájlokon más eszköz is dolgozhat
-(2026-12-06-án 22:15-kor több `src/ui` fájl frissült). Szerkesztés előtt érdemes megnézni a
-fájlok időbélyegét, nagyobb átalakítás előtt pedig `git init`-et indítani.
+A mappa 2026-12-06 óta git alatt van (`main` ág, kezdő commit: c8ad4df), és a fájlokon más
+eszköz is dolgozhat (2026-12-06-án 22:15-kor több `src/ui` fájl frissült). Szerkesztés előtt
+érdemes `git status`-szal megnézni a nem commitolt változásokat.

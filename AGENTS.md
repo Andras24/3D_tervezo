@@ -1,7 +1,7 @@
 # Bútortervező (3D) – projektútmutató
 
 Böngészős 3D bútortervező a Polyboard logikája és munkafolyamata szerint, modern, saját
-látvánnyal. Élő verzió: https://3d.hegebutor.hu. Ez a mappa a forrás (nem git repo).
+látvánnyal. Élő verzió: https://3d.hegebutor.hu. Ez a mappa a forrás (git repo, `main` ág).
 
 Ez a fájl a Claude Code-ban felhalmozott projektmemóriából és a legutóbbi munkamenet
 összefoglalójából készült, hogy a kontextus itt is meglegyen. Részletek:
@@ -96,6 +96,6 @@ Nyitott / következő:
    ezért a Polyboard-kompatibilitás OptiCut/CSV/DXF/MPR útvonalon megy.
 5. A kamera felé mutató mélység-fogantyú elrejtése ortho nézetben (kozmetika).
 
-Megjegyzés: a mappa **nincs verziókezelés alatt** (nem git repo), és a fájlokon más eszköz
-(Claude Code) is dolgozhat párhuzamosan – szerkesztés előtt érdemes ellenőrizni a fájlok
-időbélyegét, és a nagyobb átalakítások előtt `git init`-et indítani.
+Megjegyzés: a mappa 2026-12-06 óta **git alatt** van (`main` ág, kezdő commit: c8ad4df), és a
+fájlokon más eszköz (Claude Code) is dolgozhat párhuzamosan – szerkesztés előtt érdemes
+`git status`-szal megnézni a nem commitolt változásokat, és csak a saját módosításokat commitolni.
