@@ -531,20 +531,121 @@ h3 {
   align-items: center;
   gap: 4px;
 }
+/* Minden tulajdonságcsoport külön kártya, hogy látszódjon, mi hova tartozik. */
 .panel-section {
-  padding: 12px 0;
-  border-top: 1px solid var(--border);
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: 0;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--surface);
+  box-shadow: 0 1px 2px rgba(30, 25, 20, 0.05);
 }
 .panel-section header {
+  position: sticky;
+  top: 0;
+  z-index: 3;
   display: flex;
-  align-items: baseline;
+  align-items: center;
   justify-content: space-between;
+  gap: 6px;
+  padding: 8px 10px;
+  margin: -1px -1px 0;
+  border-bottom: 1px solid var(--border);
+  border-radius: 12px 12px 0 0;
+  background: var(--surface-2);
+}
+.panel-section.closed header {
+  border-bottom-color: transparent;
+  border-radius: 12px;
 }
 .panel-section header h3 {
   margin-bottom: 0;
+  font-size: 11.5px;
+  font-weight: 700;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  color: var(--text);
+}
+.sec-toggle {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.sec-icon {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  border-radius: 7px;
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+.sec-icon svg {
+  width: 14px;
+  height: 14px;
+}
+.sec-titles {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+}
+.sec-titles small {
+  font-size: 10.5px;
+  font-weight: 400;
+  letter-spacing: 0;
+  text-transform: none;
+  color: var(--muted);
+  line-height: 1.2;
+}
+.sec-chev {
+  flex: none;
+  margin-left: auto;
+  display: grid;
+  place-items: center;
+  width: 16px;
+  height: 16px;
+  color: var(--muted);
+  transition: transform 0.15s ease;
+}
+.panel-section.closed .sec-chev {
+  transform: rotate(-90deg);
+}
+.sec-body {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px;
+}
+
+/* Mezők kis egységei a kártyán belül (pl. korpusz / lábazat). */
+.sub-group {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding-top: 8px;
+  border-top: 1px dashed var(--border);
+}
+.sub-group:first-child {
+  padding-top: 0;
+  border-top: 0;
+}
+.sub-title {
+  font-size: 10.5px;
+  font-weight: 600;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  color: var(--muted);
 }
 .muted {
   color: var(--muted);
@@ -594,9 +695,42 @@ h3 {
 }
 .size-row {
   display: grid;
-  grid-template-columns: auto 1fr auto;
+  grid-template-columns: auto auto 1fr auto auto auto;
   gap: 6px;
   align-items: center;
+}
+.move-btn {
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  font-size: 13px;
+  line-height: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+.move-btn:disabled {
+  opacity: 0.3;
+  cursor: default;
+}
+.merge-check {
+  width: 18px;
+  height: 18px;
+  margin: 0;
+  cursor: pointer;
+  accent-color: var(--accent);
+  cursor: pointer;
+}
+.merge-check:disabled {
+  opacity: 0.35;
+  cursor: not-allowed;
+}
+.merge-bar {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding-top: 2px;
+  border-top: 1px dashed var(--border);
 }
 
 /* ---------- Szabásjegyzék ---------- */
@@ -992,7 +1126,8 @@ tr:hover td {
   color: #5b544a;
 }
 .default-tag,
-.warn-tag {
+.warn-tag,
+.hint-tag {
   font-size: 10px;
   padding: 1px 6px;
   border-radius: 999px;
@@ -1003,6 +1138,10 @@ tr:hover td {
 .warn-tag {
   background: #fef3f2;
   color: var(--danger);
+}
+.hint-tag {
+  background: #ecfdf3;
+  color: #15803d;
 }
 .drilling {
   display: grid;
@@ -1326,6 +1465,10 @@ td.strong,
   opacity: 0.35;
   cursor: default;
 }
+/* Letiltott eszköz: a gomb nem kap egeret, ezért a magyarázat a körülvevő elemen látszik. */
+.rb-tip {
+  display: inline-flex;
+}
 .rb-group.back {
   justify-content: center;
   padding-left: 2px;
@@ -1454,10 +1597,10 @@ td.strong,
 .dock-body {
   flex: 1;
   overflow-y: auto;
-  padding: 10px 14px 18px;
+  padding: 12px 12px 20px;
   display: flex;
   flex-direction: column;
-  gap: 4px;
+  gap: 10px;
 }
 .dock-foot {
   flex: none;
@@ -1665,6 +1808,28 @@ td.strong,
   font-size: 12px;
   font-weight: 600;
   pointer-events: none;
+}
+.clear-dim {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  line-height: 1.1;
+  padding: 1px 6px;
+  border-radius: 5px;
+  background: rgba(255, 255, 255, 0.88);
+  border: 1px solid rgba(21, 128, 61, 0.35);
+  color: #15803d;
+  font-size: 10.5px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.clear-dim span {
+  font-size: 8px;
+  font-weight: 500;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  opacity: 0.8;
 }
 .zone-dim {
   padding: 1px 6px;
@@ -2050,6 +2215,9 @@ td.strong,
   grid-template-columns: repeat(3, 1fr);
   gap: 6px;
 }
+.choice-cards.plinth {
+  grid-template-columns: repeat(2, 1fr);
+}
 .choice-cards button {
   display: flex;
   flex-direction: column;
@@ -2300,6 +2468,13 @@ body.dragging * {
   height: 28px;
   padding: 0 10px;
   font-size: 12px;
+}
+.center-stage {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  position: relative;
 }
 .room-split {
   position: relative;
@@ -2824,4 +2999,562 @@ body.dragging * {
   margin: 8px 0 0;
   font-size: 10.5px;
   color: var(--muted);
+}
+
+/* ---------- Rekesz-méretvonalak és berajzolás (3D) ---------- */
+.dim-chip {
+  padding: 2px 7px;
+  border-radius: 6px;
+  background: #fff;
+  border: 1.5px solid #c2410c;
+  color: #9a3412;
+  font-size: 11.5px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  box-shadow: 0 2px 6px rgba(30, 25, 20, 0.12);
+}
+.dim-chip.strong {
+  background: #c2410c;
+  color: #fff;
+}
+.dim-hint {
+  padding: 1px 6px;
+  border-radius: 5px;
+  background: rgba(255, 255, 255, 0.85);
+  color: #7c2d12;
+  font-size: 10.5px;
+  white-space: nowrap;
+}
+.place-hint {
+  transform: translate(8px, -50%);
+  padding: 3px 8px;
+  border-radius: 6px;
+  background: #1f1b17;
+  color: #fff;
+  font-size: 11px;
+  font-weight: 600;
+  white-space: nowrap;
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.18);
+}
+
+/* ---------- Lapalak-szerkesztő ---------- */
+.modal.shape-modal {
+  width: min(1240px, 97vw);
+  max-height: 94vh;
+  display: flex;
+  flex-direction: column;
+  z-index: 16777300;
+}
+.shape-modal > header {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.shape-modal > header h2 .muted {
+  font-weight: 500;
+}
+.shape-size {
+  margin-left: auto;
+  padding: 3px 9px;
+  border-radius: 999px;
+  background: var(--accent-soft);
+  color: var(--accent);
+  font-weight: 700;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+.shape-grid {
+  display: grid;
+  grid-template-columns: 200px minmax(0, 1fr) 270px;
+  gap: 14px;
+  min-height: 0;
+  overflow: hidden;
+}
+.shape-list {
+  overflow: auto;
+  min-height: 0;
+}
+.shape-list ul {
+  list-style: none;
+  margin: 6px 0 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+.shape-list button {
+  width: 100%;
+  text-align: left;
+  border: 1px solid transparent;
+  background: transparent;
+  border-radius: 8px;
+  padding: 6px 8px;
+  cursor: pointer;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  color: var(--text);
+}
+.shape-list button:hover {
+  background: var(--surface-2);
+}
+.shape-list button.on {
+  background: var(--accent-soft);
+  border-color: var(--sel-line, #fdba8c);
+}
+.shape-list b {
+  font-size: 12.5px;
+  font-weight: 600;
+}
+.shape-list small {
+  color: var(--muted);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
+.shape-badge {
+  display: inline-block;
+  margin-left: 6px;
+  padding: 0 6px;
+  border-radius: 999px;
+  background: var(--accent-soft);
+  color: var(--accent);
+  font-size: 10.5px;
+  font-weight: 700;
+}
+.shape-main {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+}
+.shape-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  padding: 6px;
+  border-radius: 10px;
+  background: #1f1b17;
+}
+.shape-toolbar .btn {
+  background: #2c2722;
+  color: #f4f3f0;
+  border-color: #3b352e;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.shape-toolbar .btn:hover:not(:disabled) {
+  border-color: #c2410c;
+}
+.shape-toolbar .btn.primary {
+  background: #c2410c;
+  border-color: #c2410c;
+}
+.shape-toolbar .btn:disabled {
+  opacity: 0.4;
+}
+.shape-toolbar .tb-sep {
+  width: 1px;
+  height: 22px;
+  background: #4a443c;
+  margin: 0 4px;
+}
+.shape-toolbar .spacer {
+  flex: 1;
+}
+.shape-canvas {
+  width: 100%;
+  height: auto;
+  aspect-ratio: 640 / 470;
+  background: #fbfaf8;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  touch-action: none;
+  user-select: none;
+}
+.shape-canvas.adding {
+  cursor: copy;
+}
+.shape-dim-text {
+  fill: #fff;
+  font-size: 11px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+.shape-pt-label {
+  fill: #9a3412;
+  font-size: 12px;
+  font-weight: 700;
+  paint-order: stroke;
+  stroke: #fff;
+  stroke-width: 3px;
+}
+.shape-help {
+  margin: 0;
+}
+.shape-side {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  overflow: auto;
+  min-height: 0;
+}
+.shape-3d {
+  position: relative;
+  height: 230px;
+  border-radius: 10px;
+  border: 1px solid var(--border);
+  background: linear-gradient(180deg, #f8f7f5, #ebe7e0);
+  overflow: hidden;
+}
+.shape-3d-label {
+  position: absolute;
+  left: 8px;
+  bottom: 6px;
+  font-size: 10.5px;
+  color: var(--muted);
+  pointer-events: none;
+}
+.shape-props {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--surface-2);
+}
+.shape-props .btn {
+  align-self: flex-start;
+}
+.btn.danger-ghost {
+  color: var(--danger);
+  background: transparent;
+  border-color: transparent;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.shape-warn {
+  margin: 0;
+  padding: 8px 10px 8px 26px;
+  border-radius: 10px;
+  background: #fff4e5;
+  color: #92400e;
+  font-size: 12px;
+}
+.shape-toolbar .btn {
+  padding: 5px 10px;
+  font-size: 12.5px;
+}
+
+/* Nyílás- és fiókmagasságok szerkesztése (Tulajdonságok → polcok/fiók) */
+.opening-list {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin: 6px 0 4px;
+}
+.opening-row {
+  display: grid;
+  grid-template-columns: 22px 1fr auto;
+  align-items: center;
+  gap: 6px;
+}
+.opening-row .field {
+  margin: 0;
+}
+.opening-idx {
+  font-size: 11px;
+  color: var(--muted);
+  text-align: right;
+}
+.opening-note {
+  font-size: 10.5px;
+  color: var(--muted);
+  white-space: nowrap;
+}
+.merge-preview {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin-top: 8px;
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: var(--sel);
+  border: 1px solid var(--border);
+  font-size: 12px;
+}
+
+/* Projekt-szintű ellenőrző lista */
+.warn-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.warn-list .link-btn {
+  text-align: left;
+  line-height: 1.35;
+  color: var(--danger);
+}
+
+/* Költség fül beállításai */
+.cost-settings {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 12px;
+  padding: 10px 12px;
+  border-top: 1px solid var(--border);
+}
+.cost-settings .field {
+  width: 130px;
+}
+.cost-settings p {
+  flex: 1 1 260px;
+  margin: 0;
+}
+.grain-tag {
+  display: inline-block;
+  margin-left: 4px;
+  padding: 0 4px;
+  border-radius: 4px;
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  font-size: 9.5px;
+  color: var(--muted);
+  vertical-align: middle;
+}
+
+/* Böngészős mentés hibája */
+.storage-banner {
+  position: fixed;
+  left: 50%;
+  bottom: 46px;
+  transform: translateX(-50%);
+  z-index: 16777500;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  max-width: min(720px, 92vw);
+  padding: 10px 14px;
+  border-radius: 10px;
+  background: #fff4e5;
+  border: 1px solid #e0b184;
+  color: #5a3a12;
+  box-shadow: 0 10px 28px rgba(30, 25, 20, 0.18);
+  font-size: 12.5px;
+}
+.storage-banner .btn {
+  flex: none;
+}
+
+/* Tervlista: kereső és alaprajz-előnézet */
+.list-search {
+  width: 100%;
+  margin: 8px 0 10px;
+  padding: 8px 10px;
+  border-radius: 9px;
+  border: 1px solid var(--border);
+  background: var(--surface-2);
+  font: inherit;
+  color: var(--text);
+}
+.project-list .open {
+  flex-direction: row;
+  align-items: center;
+  gap: 10px;
+}
+.project-list .pl-text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+.mini-plan {
+  flex: none;
+  width: 46px;
+  height: 34px;
+  border-radius: 6px;
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+}
+.mini-plan.empty {
+  display: block;
+}
+
+/* ---------- Keskeny ablak: az elrendezés nem esik szét ----------
+   A fenti @media blokkokat a későbbi .workspace szabály felülírta, ezért itt, a fájl
+   végén adjuk meg a szűk méreteket (a későbbi szabály nyer). */
+@media (max-width: 1200px) {
+  .workspace {
+    grid-template-columns: 220px minmax(0, 1fr) 300px;
+  }
+  .workspace.no-right {
+    grid-template-columns: 220px minmax(0, 1fr);
+  }
+}
+@media (max-width: 1000px) {
+  .workspace {
+    grid-template-columns: 190px minmax(0, 1fr) 270px;
+  }
+  .workspace.no-right {
+    grid-template-columns: 190px minmax(0, 1fr);
+  }
+  .statusbar {
+    gap: 10px;
+  }
+}
+@media (max-width: 860px) {
+  /* Egy oszlop: felül a 3D nézet, alatta a tulajdonságok. A bal oldali dokkok elrejtve. */
+  .workspace,
+  .workspace.no-right {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: minmax(0, 1fr) auto;
+  }
+  .workspace.no-right {
+    grid-template-rows: minmax(0, 1fr);
+  }
+  .left-col {
+    display: none;
+  }
+  .inspector {
+    max-height: 36vh;
+    border-left: 0;
+    border-top: 1px solid var(--border);
+  }
+  /* A középső sáv viszonyítási pont a listának. */
+  .center {
+    position: relative;
+  }
+  /* Helyiség: alaprajz felül, 3D alatta. */
+  .room-split {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: minmax(0, 1fr) minmax(0, 1fr);
+  }
+  .room-split.layout-plan,
+  .room-split.layout-3d {
+    grid-template-rows: minmax(0, 1fr);
+  }
+  .room-split .viewport {
+    border-left: 0;
+    border-top: 1px solid var(--border);
+  }
+  /* A lebegő eszköztárak ne lógjanak egymásra: kisebb gombok, egy sorban. */
+  .vb-btn {
+    width: 28px;
+    height: 28px;
+  }
+  .viewbar.top-right,
+  .viewbar.top-right .vb-group {
+    flex-direction: row;
+  }
+  .viewbar.top-left,
+  .viewbar.top-right {
+    top: 8px;
+  }
+  .viewbar.top-left {
+    left: 8px;
+  }
+  .viewbar.top-right {
+    right: 8px;
+  }
+  /* Keskeny ablakban a lista a 3D nézet fölé nyílik, így egyik sem szűkül 200 px alá. */
+  .center .cutlist {
+    position: absolute;
+    inset: 0;
+    height: auto;
+    min-height: 0;
+    z-index: 5;
+  }
+  /* A státuszsor görgethető, ne lógjon ki. */
+  .statusbar {
+    gap: 10px;
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+  .statusbar::-webkit-scrollbar {
+    display: none;
+  }
+}
+
+/* Gyorskereső választómező (vasalatok) */
+.search-select {
+  position: relative;
+}
+.search-select input {
+  height: 34px;
+  width: 100%;
+  padding: 0 28px 0 10px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='14' height='14' viewBox='0 0 24 24' fill='none' stroke='%239ca3af' stroke-width='2'%3E%3Ccircle cx='11' cy='11' r='7'/%3E%3Cpath d='m20 20-3.5-3.5'/%3E%3C/svg%3E") no-repeat right 9px center;
+  outline: none;
+  min-width: 0;
+  text-overflow: ellipsis;
+}
+.search-select input:focus {
+  border-color: #fb923c;
+}
+.search-select-list {
+  position: absolute;
+  z-index: 40;
+  top: 100%;
+  left: 0;
+  right: 0;
+  margin: 4px 0 0;
+  padding: 4px;
+  list-style: none;
+  max-height: 280px;
+  overflow-y: auto;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.14);
+}
+.search-select-list li {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  padding: 6px 8px;
+  border-radius: 6px;
+  cursor: pointer;
+  font-size: 12.5px;
+  line-height: 1.3;
+}
+.search-select-list li small {
+  color: var(--muted, #8a8f98);
+  font-size: 11px;
+}
+.search-select-list li.active {
+  background: #fff1e6;
+}
+.search-select-list li.selected span {
+  font-weight: 600;
+}
+.search-select-list li.empty {
+  cursor: default;
+  color: var(--muted, #8a8f98);
+}
+.hw-grid {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 8px;
+}
+.hw-note {
+  margin: 2px 0 0;
+  padding: 6px 8px;
+  border-radius: 6px;
+  background: #fff7ed;
+  font-size: 12px;
+  line-height: 1.4;
+}
+.hw-note.warn {
+  background: #fef2f2;
+  color: #b91c1c;
 }

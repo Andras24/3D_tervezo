@@ -6,7 +6,7 @@ import { materialById } from '../model/defaults';
 import { buildCabinet } from '../model/geometry';
 import { Legs } from './Legs';
 import type { Cabinet, Material, PanelRole } from '../model/types';
-import type { ViewPreset } from '../store';
+import { useStore, type ViewPreset } from '../store';
 
 const MM = 0.001;
 
@@ -21,6 +21,21 @@ const DIRS: Record<ViewPreset, [number, number, number]> = {
 };
 
 const FRONT_ROLES: PanelRole[] = ['door', 'drawer-front'];
+
+// A three minden elveszett WebGL környezetre „THREE.WebGLRenderer: Context Lost.” sort ír a
+// konzolra. Előnézet becsukásakor ez normális, mert a környezet azonnal felszabadul; csak ezt
+// az egy üzenetet szűrjük ki, hogy a konzol tiszta maradjon és a környezet ne szivárogjon.
+const CONTEXT_LOST_MSG = 'THREE.WebGLRenderer: Context Lost.';
+let logFiltered = false;
+function silenceContextLostLog() {
+  if (logFiltered) return;
+  logFiltered = true;
+  const log = console.log.bind(console);
+  console.log = (...args: unknown[]) => {
+    if (args.length === 1 && args[0] === CONTEXT_LOST_MSG) return;
+    log(...args);
+  };
+}
 
 export interface PreviewProps {
   cabinets: Cabinet[];
@@ -43,7 +58,24 @@ export interface PreviewProps {
  */
 export function Preview({ cabinets, materials, view = 'iso', orbit, highlight, hideFronts, room, placed }: PreviewProps) {
   return (
-    <Canvas orthographic dpr={[1, 2]} camera={{ zoom: 100, position: [3, 2, 4], near: -100, far: 100 }} gl={{ antialias: true }}>
+    // frameloop="demand": a kép csak változáskor rajzolódik újra, nem fut 60 képkockával
+    // folyamatosan. Így a több előnézet nem terheli a gépet, és nem veszik el a WebGL környezet.
+    <Canvas
+      orthographic
+      frameloop="demand"
+      dpr={[1, 2]}
+      camera={{ zoom: 100, position: [3, 2, 4], near: -100, far: 100 }}
+      gl={{ antialias: true }}
+      onCreated={() => {
+        // Ha az előnézetet becsukjuk, a három (three) kényszerítetten eldobja a WebGL
+        // környezetet. Ez kell: különben a környezetek gyűlni kezdenek, és a böngésző a
+        // 16. után magától eldobja a legrégebbit. Csak a hozzá tartozó naplósort hallgatjuk el.
+        silenceContextLostLog();
+      }}
+    >
+      {/* Igény szerinti rajzolásnál a prop-változás (új méret, másik szekrény) magától nem
+          indít képkockát, ezért itt kérünk újat. */}
+      <Redraw deps={[cabinets, materials, view, highlight, hideFronts, room, placed]} />
       <color attach="background" args={['#fbfaf8']} />
       <ambientLight intensity={0.75} />
       <directionalLight position={[3, 5, 4]} intensity={1.3} />
@@ -64,8 +96,18 @@ export function Preview({ cabinets, materials, view = 'iso', orbit, highlight, h
   );
 }
 
+/** Új képkockát kér, ha az előnézet bemenete megváltozott. */
+function Redraw({ deps }: { deps: unknown[] }) {
+  const invalidate = useThree((s) => s.invalidate);
+  useEffect(() => {
+    invalidate();
+  }, deps); // eslint-disable-line react-hooks/exhaustive-deps
+  return null;
+}
+
 function PreviewCabinet({ cab, materials, highlight, hideFronts, placed }: { cab: Cabinet; materials: Material[]; highlight?: PanelRole[]; hideFronts?: boolean; placed?: boolean }) {
-  const geo = useMemo(() => buildCabinet(cab, materials), [cab, materials]);
+  const hardware = useStore((s) => s.hardware);
+  const geo = useMemo(() => buildCabinet(cab, materials, hardware), [cab, materials, hardware]);
   const panels = hideFronts ? geo.panels.filter((p) => !FRONT_ROLES.includes(p.role)) : geo.panels;
   const pos: [number, number, number] = placed ? [cab.x * MM, (cab.y ?? 0) * MM, cab.z * MM] : [0, 0, 0];
   return (
@@ -93,6 +135,7 @@ function Fit({ cabinets, view, placed, room, orbit }: { cabinets: Cabinet[]; vie
   const camera = useThree((s) => s.camera) as THREE.OrthographicCamera;
   const size = useThree((s) => s.size);
   const controls = useThree((s) => s.controls) as unknown as { target: THREE.Vector3; update: () => void } | null;
+  const invalidate = useThree((s) => s.invalidate);
   const key = cabinets.map((c) => `${c.id}:${c.x}:${c.y}:${c.z}:${c.width}:${c.height}:${c.depth}:${c.rotation}`).join('|');
 
   useEffect(() => {
@@ -147,6 +190,8 @@ function Fit({ cabinets, view, placed, room, orbit }: { cabinets: Cabinet[]; vie
       controls.target.copy(center);
       controls.update();
     }
+    // Igény szerinti rajzolásnál a kameraállítás után kérni kell egy új képkockát.
+    invalidate();
   }, [key, view, size.width, size.height, controls]); // eslint-disable-line react-hooks/exhaustive-deps
   return null;
 }

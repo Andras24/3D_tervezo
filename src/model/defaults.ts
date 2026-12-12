@@ -1,4 +1,5 @@
 import { rectWalls } from './walls';
+import { BLUM_HARDWARE } from './blumCatalog';
 import type { Cabinet, CabinetParts, Construction, RuleSet, Hardware, HardwareCategory, HardwareChoice, Material, Project, Zone } from './types';
 
 let counter = 0;
@@ -60,6 +61,7 @@ export const DEFAULT_HARDWARE: Hardware[] = [
     ],
   },
   { id: 'hw-lab-100', name: 'Állítható láb 100', category: 'leg', unit: 'db', price: 250, isDefault: true },
+  ...BLUM_HARDWARE,
 ];
 
 export const HARDWARE_CATEGORIES: { value: HardwareCategory; label: string; choiceKey?: keyof Omit<HardwareChoice, 'extras'> }[] = [

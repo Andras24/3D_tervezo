@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { ColorField, JOINERY_SWATCHES } from './ColorField';
-import { ApiError, libraryApi, type CrmFitting } from '../api';
+import { ApiError, libraryApi } from '../api';
 import { prepareTextureImage } from '../library';
 import { HARDWARE_CATEGORIES, uid } from '../model/defaults';
 import type { Hardware, HardwareCategory, Hole, Material, MaterialKind, TextureKind } from '../model/types';
@@ -350,7 +350,6 @@ function HardwareTab() {
   const hardware = useStore((s) => s.hardware);
   const save = useStore((s) => s.saveHardware);
   const remove = useStore((s) => s.deleteHardware);
-  const source = useStore((s) => s.librarySource);
   const usage = useUsage();
   const [q, setQ] = useState('');
   const [cat, setCat] = useState<HardwareCategory | 'all'>('all');
@@ -358,7 +357,6 @@ function HardwareTab() {
   const [draft, setDraft] = useState<Hardware | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-  const [importing, setImporting] = useState(false);
 
   const list = hardware.filter(
     (h) => !h.orphan && (cat === 'all' || h.category === cat) && h.name.toLowerCase().includes(q.toLowerCase()),
@@ -382,8 +380,6 @@ function HardwareTab() {
       setBusy(false);
     }
   };
-
-  if (importing) return <CrmImport onDone={() => setImporting(false)} />;
 
   return (
     <div className="lib-body">
@@ -429,11 +425,6 @@ function HardwareTab() {
           ))}
           {list.length === 0 && <li className="muted small pad">Nincs találat.</li>}
         </ul>
-        {source === 'server' && (
-          <button className="btn ghost full" onClick={() => setImporting(true)}>
-            <Icon.download /> Átvétel a CRM szerelvénytárából
-          </button>
-        )}
       </div>
       <div className="lib-form">
         {draft ? (
@@ -567,7 +558,6 @@ function HardwareForm({
         <span className="field-label">Megjegyzés</span>
         <input value={draft.note ?? ''} onChange={(e) => set({ note: e.target.value })} />
       </label>
-      {draft.crmFittingId ? <p className="muted small">A CRM szerelvénytárából átvéve (#{draft.crmFittingId}).</p> : null}
       {error && <div className="warning">{error}</div>}
       <div className="form-actions">
         {exists && (
@@ -607,86 +597,6 @@ function DrillPreview({ holes }: { holes: Hole[] }) {
         </g>
       ))}
     </svg>
-  );
-}
-
-/** A CRM szerelvénytárának tételei: a kijelöltek bekerülnek a könyvtárba. */
-function CrmImport({ onDone }: { onDone: () => void }) {
-  const hardware = useStore((s) => s.hardware);
-  const save = useStore((s) => s.saveHardware);
-  const [items, setItems] = useState<CrmFitting[] | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  const [checked, setChecked] = useState<Set<number>>(new Set());
-  const [busy, setBusy] = useState(false);
-  const imported = new Set(hardware.map((h) => h.crmFittingId).filter(Boolean) as number[]);
-
-  useEffect(() => {
-    libraryApi
-      .crmFittings()
-      .then((r) => setItems(r.fittings))
-      .catch((e) => setError(e instanceof ApiError ? e.message : 'Nem sikerült lekérni.'));
-  }, []);
-
-  const doImport = async () => {
-    if (!items) return;
-    setBusy(true);
-    setError(null);
-    try {
-      for (const f of items.filter((x) => checked.has(x.id))) {
-        await save({ id: uid('hw'), name: f.name, unit: f.unit || 'db', category: guessCategory(`${f.type_name} ${f.name}`), price: 0, crmFittingId: f.id, drilling: [] });
-      }
-      onDone();
-    } catch (e) {
-      setError(e instanceof ApiError ? e.message : 'Az átvétel nem sikerült.');
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  return (
-    <div className="crm-import">
-      <p className="muted small">
-        A kijelölt tételek bekerülnek a tervező könyvtárába (a CRM-ben nem változik semmi). Utána érdemes beírni az árat és a furatképet.
-      </p>
-      {error && <div className="warning">{error}</div>}
-      {!items && !error && <p className="muted">Betöltés…</p>}
-      {items && (
-        <ul className="crm-list">
-          {items.map((f) => (
-            <li key={f.id}>
-              <label className={imported.has(f.id) ? 'muted' : ''}>
-                <input
-                  type="checkbox"
-                  disabled={imported.has(f.id)}
-                  checked={checked.has(f.id) || imported.has(f.id)}
-                  onChange={(e) => {
-                    const n = new Set(checked);
-                    if (e.target.checked) n.add(f.id);
-                    else n.delete(f.id);
-                    setChecked(n);
-                  }}
-                />
-                <span>{f.name}</span>
-                <small className="muted">
-                  {f.type_name}
-                  {imported.has(f.id) ? ' · már a könyvtárban' : ''}
-                </small>
-              </label>
-            </li>
-          ))}
-          {items.length === 0 && <li className="muted">A CRM szerelvénytára üres.</li>}
-        </ul>
-      )}
-      <div className="form-actions">
-        <button className="btn ghost" onClick={onDone}>
-          Mégse
-        </button>
-        <span className="grow" />
-        <button className="btn primary" disabled={busy || checked.size === 0} onClick={doImport}>
-          {busy ? 'Átvétel…' : `${checked.size} tétel átvétele`}
-        </button>
-      </div>
-    </div>
   );
 }
 

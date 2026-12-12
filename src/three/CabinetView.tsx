@@ -6,7 +6,14 @@ import { materialById } from '../model/defaults';
 import { buildCabinet } from '../model/geometry';
 import type { Cabinet, Material, Panel } from '../model/types';
 import { useStore } from '../store';
+import { isShaped } from '../model/shape';
+import { placement } from '../model/placement';
+import { splitZone } from '../model/zones';
+import { DimLine } from './DimLine';
+import { usesAventos } from '../model/hardware';
+import { DoorHinges, DrawerBoxSides, DrawerRunners, DrillMarks, Handle, ShelfSupports } from './HardwareView';
 import { ResizeHandles, useMoveDrag } from './Interaction';
+import { shapedPanelGeometry } from './shapeGeometry';
 import { Legs } from './Legs';
 import { panelTexture, useTextureImage } from './textures';
 
@@ -19,7 +26,8 @@ interface Props {
 }
 
 export const CabinetView = memo(function CabinetView({ cab, materials }: Props) {
-  const geo = useMemo(() => buildCabinet(cab, materials), [cab, materials]);
+  const hardware = useStore((s) => s.hardware);
+  const geo = useMemo(() => buildCabinet(cab, materials, hardware), [cab, materials, hardware]);
   const selected = useStore((s) => s.selectedCabinetId === cab.id);
   const selectedZoneId = useStore((s) => (s.selectedCabinetId === cab.id ? s.selectedZoneId : null));
   const viewMode = useStore((s) => s.viewMode);
@@ -31,6 +39,9 @@ export const CabinetView = memo(function CabinetView({ cab, materials }: Props) 
   const exploded = useStore((s) => s.exploded);
   const showDims = useStore((s) => s.showDims);
   const cabinetMode = useStore((s) => s.editorMode === 'cabinet');
+  const showHardware = useStore((s) => s.showHardware);
+  const placeTool = useStore((s) => s.placeTool);
+  const openShapeEditor = useStore((s) => s.openShapeEditor);
   const edit = viewMode === 'edit';
   const style = edit ? renderStyle : 'solid';
   /** Robbantott nézet: minden lap a szekrény közepétől kifelé tolva. */
@@ -40,6 +51,13 @@ export const CabinetView = memo(function CabinetView({ cab, materials }: Props) 
       : [0, 0, 0];
 
   const moveDrag = useMoveDrag(cab);
+  /** Dupla kattintás egy rekeszre: a rekesz frontjának (vagy első lapjának) lapalak-szerkesztője. */
+  const openZoneShape = (zoneId: string) => {
+    const p =
+      geo.panels.find((x) => x.zoneId === zoneId && (x.role === 'door' || x.role === 'drawer-front')) ??
+      geo.panels.find((x) => x.zoneId === zoneId);
+    if (p) openShapeEditor(cab.id, p.key);
+  };
   const onDown = (e: ThreeEvent<PointerEvent>) => {
     if (e.button !== 0) return;
     e.stopPropagation();
@@ -47,10 +65,12 @@ export const CabinetView = memo(function CabinetView({ cab, materials }: Props) 
     moveDrag(e);
   };
 
-  const onPanelClick = (e: ThreeEvent<MouseEvent>) => {
+  const onPanelClick = (e: ThreeEvent<MouseEvent>, p?: Panel) => {
     e.stopPropagation();
     if (e.delta > 4) return; // húzás vége, nem kattintás
     if (!selected) selectCabinet(cab.id);
+    // Szekrény szerkesztőben dupla kattintás egy lapra: lapalak-szerkesztő.
+    else if (e.detail >= 2 && cabinetMode && p) openShapeEditor(cab.id, p.key);
     // Dupla kattintás egy szekrényre: belépés a szekrény szerkesztőbe (mint a Polyboard-ban).
     else if (e.detail >= 2 && !cabinetMode) enterCabinet(cab.id);
   };
@@ -58,6 +78,8 @@ export const CabinetView = memo(function CabinetView({ cab, materials }: Props) 
   const fronts = geo.panels.filter((p) => p.role === 'door' || p.role === 'drawer-front');
   const body = geo.panels.filter((p) => p.role !== 'door' && p.role !== 'drawer-front');
   const ftMat = materialById(materials, cab.materials.front);
+  const aventos = usesAventos(hardware.find((h) => h.id === cab.hardware.hinge));
+  const drawerSys = cab.hardware.slide ? hardware.find((h) => h.id === cab.hardware.slide)?.drawer : undefined;
 
   return (
     <group position={[cab.x * MM, (cab.y ?? 0) * MM, cab.z * MM]} rotation={[0, (-cab.rotation * Math.PI) / 180, 0]} name={`cab-${cab.id}`} onPointerDown={onDown}>
@@ -65,29 +87,45 @@ export const CabinetView = memo(function CabinetView({ cab, materials }: Props) 
         <group key={p.id} position={ex(p)}>
           {p.role.startsWith('drawer-') ? (
             <Sliding open={doorsOpen} distance={zoneDrawerTravel(cab)}>
-              <PanelMesh panel={p} materials={materials} edit={edit} style={style} highlight={selected && !cabinetMode} onClick={onPanelClick} />
+              <PanelMesh panel={p} materials={materials} edit={edit} style={style} highlight={selected && !cabinetMode} onClick={(e) => onPanelClick(e, p)} />
             </Sliding>
           ) : (
-            <PanelMesh panel={p} materials={materials} edit={edit} style={style} highlight={selected && !cabinetMode} onClick={onPanelClick} />
+            <PanelMesh panel={p} materials={materials} edit={edit} style={style} highlight={selected && !cabinetMode} onClick={(e) => onPanelClick(e, p)} />
           )}
         </group>
       ))}
+      {drawerSys?.kind === 'box' && !exploded && (
+        <Sliding open={doorsOpen} distance={zoneDrawerTravel(cab)}>
+          <DrawerBoxSides panels={body} sys={drawerSys} />
+        </Sliding>
+      )}
       {!exploded && <Legs legs={geo.legs} />}
+      {showHardware && !exploded && <ShelfSupports panels={body} supportId={cab.hardware.shelfSupport} />}
+      {showHardware && !exploded && <DrillMarks cab={cab} panels={geo.panels} hardware={hardware} mats={materials} />}
+      {showHardware && !exploded && cab.hardware.slide && (
+        <Sliding open={doorsOpen} distance={zoneDrawerTravel(cab)}>
+          <DrawerRunners panels={body} cab={cab} slideId={cab.hardware.slide} />
+        </Sliding>
+      )}
       {!frontsHidden &&
         fronts.map((p) => (
           <group key={p.id} position={ex(p)}>
             {p.role === 'drawer-front' ? (
               <Sliding open={doorsOpen} distance={zoneDrawerTravel(cab)}>
-                <PanelMesh panel={p} materials={materials} edit={edit} style={style} highlight={selected && !cabinetMode} onClick={onPanelClick} />
+                <PanelMesh panel={p} materials={materials} edit={edit} style={style} highlight={selected && !cabinetMode} onClick={(e) => onPanelClick(e, p)} />
+                {showHardware && cab.hardware.handle && <Handle panel={p} handleId={cab.hardware.handle} drilling={hardware.find((h) => h.id === cab.hardware.handle)?.drilling?.map((d) => ({ x: d.x, y: d.y }))} />}
               </Sliding>
             ) : (
               p.hinge === 'slide' ? (
                 <SlideX open={doorsOpen} distance={(p.slide ?? 0) * MM}>
-                  <PanelMesh panel={p} materials={materials} edit={edit} style={style} highlight={selected && !cabinetMode} onClick={onPanelClick} />
+                  <PanelMesh panel={p} materials={materials} edit={edit} style={style} highlight={selected && !cabinetMode} onClick={(e) => onPanelClick(e, p)} />
+                  {showHardware && cab.hardware.handle && <Handle panel={p} handleId={cab.hardware.handle} drilling={hardware.find((h) => h.id === cab.hardware.handle)?.drilling?.map((d) => ({ x: d.x, y: d.y }))} />}
                 </SlideX>
               ) : (
                 <Door panel={p} open={doorsOpen}>
-                  <PanelMesh panel={p} materials={materials} edit={edit} style={style} highlight={selected && !cabinetMode} onClick={onPanelClick} local />
+                  <PanelMesh panel={p} materials={materials} edit={edit} style={style} highlight={selected && !cabinetMode} onClick={(e) => onPanelClick(e, p)} local />
+                  {showHardware && cab.hardware.hinge && !(p.hinge === 'top' && aventos) && <DoorHinges panel={p} hingeId={cab.hardware.hinge} />}
+                  {showHardware && cab.hardware.handle && <Handle panel={p} handleId={cab.hardware.handle} drilling={hardware.find((h) => h.id === cab.hardware.handle)?.drilling?.map((d) => ({ x: d.x, y: d.y }))} />}
                 </Door>
               )
             )}
@@ -95,12 +133,19 @@ export const CabinetView = memo(function CabinetView({ cab, materials }: Props) 
         ))}
 
       {edit && selected && !exploded && (
-        <ZoneOverlay cab={cab} zones={geo.zones} selectedZoneId={selectedZoneId} frontZ={cab.depth + ftMat.thickness + 2} />
+        <ZoneOverlay
+          cab={cab}
+          zones={geo.zones}
+          selectedZoneId={selectedZoneId}
+          frontZ={cab.depth + ftMat.thickness + 2}
+          t={materialById(materials, cab.materials.carcass).thickness}
+          onZoneDblClick={openZoneShape}
+        />
       )}
 
       {edit && (selected || showDims) && !exploded && <Dimensions cab={cab} />}
       {edit && selected && !exploded && <ResizeHandles cab={cab} frontZ={cab.depth + ftMat.thickness + 2} />}
-      {edit && cabinetMode && showDims && !exploded && <ZoneDims zones={geo.zones} z={(cab.depth + ftMat.thickness + 4) * MM} />}
+      {edit && cabinetMode && showDims && !exploded && !placeTool && <ZoneDims zones={geo.zones} z={(cab.depth + ftMat.thickness + 4) * MM} />}
     </group>
   );
 });
@@ -186,9 +231,11 @@ const PanelMesh = memo(function PanelMesh({
   const image = useTextureImage(m.texture === 'photo' ? m.textureUrl : null);
   const map = useMemo(() => panelTexture(m, panel.size, panel.id, image), [m, sx, sy, sz, panel.id, image]); // eslint-disable-line react-hooks/exhaustive-deps
   const pos: [number, number, number] = local ? [0, 0, 0] : [panel.center[0] * MM, panel.center[1] * MM, panel.center[2] * MM];
+  const shaped = isShaped(panel.shape);
+  const shapedGeo = useMemo(() => (shaped ? shapedPanelGeometry(panel) : null), [shaped, panel.shape, sx, sy, sz]); // eslint-disable-line react-hooks/exhaustive-deps
   return (
-    <mesh position={pos} castShadow receiveShadow onClick={onClick}>
-      <boxGeometry args={[sx * MM, sy * MM, sz * MM]} />
+    <mesh position={pos} castShadow receiveShadow onClick={onClick} geometry={shapedGeo ?? undefined}>
+      {!shapedGeo && <boxGeometry args={[sx * MM, sy * MM, sz * MM]} />}
       <meshStandardMaterial
         key={style}
         map={style === 'wire' ? null : map}
@@ -214,45 +261,80 @@ const PanelMesh = memo(function PanelMesh({
   );
 });
 
+type ZoneBoxes = ReturnType<typeof buildCabinet>['zones'];
+
 function ZoneOverlay({
   cab,
   zones,
   selectedZoneId,
   frontZ,
+  t,
+  onZoneDblClick,
 }: {
   cab: Cabinet;
-  zones: ReturnType<typeof buildCabinet>['zones'];
+  zones: ZoneBoxes;
   selectedZoneId: string | null;
   frontZ: number;
+  t: number;
+  onZoneDblClick?: (zoneId: string) => void;
 }) {
   const selectZone = useStore((s) => s.selectZone);
-  const [hover, setHover] = useState<string | null>(null);
+  const updateZone = useStore((s) => s.updateZone);
+  const placeTool = useStore((s) => s.placeTool);
+  const cabinetMode = useStore((s) => s.editorMode === 'cabinet');
+  const [hover, setHover] = useState<{ id: string; x: number; y: number } | null>(null);
   const leaves = zones.filter((z) => z.leaf);
   const sel = zones.find((z) => z.zoneId === selectedZoneId);
+  const hz = hover ? leaves.find((z) => z.zoneId === hover.id) : undefined;
+  const tool = cabinetMode ? placeTool : null;
+  const fz = frontZ + 3;
+
+  const place = (z: ZoneBoxes[number], x: number, y: number) => {
+    if (!tool) return;
+    const pl = placement(z, tool, tool === 'h' ? y : x, t);
+    updateZone(cab.id, z.zoneId, (zn) => {
+      const sp = splitZone(zn, tool, 2);
+      return { ...sp, split: { ...sp.split!, sizes: [pl.first, null] } };
+    });
+    selectZone(cab.id, z.zoneId);
+  };
+
   return (
     <group>
       {leaves.map((z) => {
         const w = z.x1 - z.x0;
         const h = z.y1 - z.y0;
         if (w <= 0 || h <= 0) return null;
-        const active = hover === z.zoneId;
+        const active = hover?.id === z.zoneId;
+        const track = (e: ThreeEvent<PointerEvent>) => {
+          e.stopPropagation();
+          const p = e.object.worldToLocal(e.point.clone());
+          setHover({ id: z.zoneId, x: (z.x0 + z.x1) / 2 + p.x / MM, y: (z.y0 + z.y1) / 2 + p.y / MM });
+        };
         return (
           <mesh
             key={z.zoneId}
             position={[((z.x0 + z.x1) / 2) * MM, ((z.y0 + z.y1) / 2) * MM, frontZ * MM]}
-            onPointerOver={(e) => {
-              e.stopPropagation();
-              setHover(z.zoneId);
+            onPointerOver={track}
+            onPointerMove={track}
+            onPointerOut={() => setHover((h0) => (h0?.id === z.zoneId ? null : h0))}
+            onPointerDown={(e) => {
+              if (tool) e.stopPropagation(); // berajzoláskor ne induljon mozgatás
             }}
-            onPointerOut={() => setHover((h0) => (h0 === z.zoneId ? null : h0))}
             onClick={(e) => {
               e.stopPropagation();
               if (e.delta > 4) return;
-              selectZone(cab.id, z.zoneId);
+              if (tool) {
+                const p = e.object.worldToLocal(e.point.clone());
+                place(z, (z.x0 + z.x1) / 2 + p.x / MM, (z.y0 + z.y1) / 2 + p.y / MM);
+              } else if (e.detail >= 2 && cabinetMode && onZoneDblClick) {
+                // A rekesz fölötti sík fogja a kattintást, ezért itt nyitjuk a lapalak-szerkesztőt.
+                onZoneDblClick(z.zoneId);
+              } else selectZone(cab.id, z.zoneId);
             }}
           >
             <planeGeometry args={[w * MM, h * MM]} />
-            <meshBasicMaterial color="#f97316" transparent opacity={active ? 0.18 : 0.0001} depthWrite={false} />
+            <meshBasicMaterial color="#f97316" transparent opacity={active ? 0.22 : 0.0001} depthWrite={false} />
           </mesh>
         );
       })}
@@ -263,6 +345,62 @@ function ZoneOverlay({
           <Edges color="#c2410c" />
         </mesh>
       )}
+      {hz && hover && <HoverDims z={hz} tool={tool} at={tool === 'h' ? hover.y : hover.x} t={t} fz={fz} />}
+    </group>
+  );
+}
+
+/**
+ * A rekesz fölé vitt egérnél a rekesz belméretei méretvonalakkal; polc/válaszfal
+ * berajzolásakor a szellem-lap és a két új rész élőben frissülő mérete.
+ */
+function HoverDims({ z, tool, at, t, fz }: { z: ZoneBoxes[number]; tool: 'h' | 'v' | null; at: number; t: number; fz: number }) {
+  const w = z.x1 - z.x0;
+  const h = z.y1 - z.y0;
+  const inset = Math.min(30, w / 6, h / 6);
+  if (!tool) {
+    return (
+      <group>
+        <DimLine a={[z.x0, z.y0 + inset, fz]} b={[z.x1, z.y0 + inset, fz]} tick={[0, 1, 0]} label={`${Math.round(w)}`} strong />
+        <DimLine a={[z.x0 + inset, z.y0, fz]} b={[z.x0 + inset, z.y1, fz]} tick={[1, 0, 0]} label={`${Math.round(h)}`} strong />
+        <Html position={[((z.x0 + z.x1) / 2) * MM, (z.y1 - inset) * MM, fz * MM]} center style={{ pointerEvents: 'none' }} zIndexRange={[20, 10]}>
+          <div className="dim-hint">mélység {Math.round(z.depth)}</div>
+        </Html>
+      </group>
+    );
+  }
+  const pl = placement(z, tool, at, t);
+  const ghostColor = pl.centered ? '#16a34a' : '#c2410c';
+  if (tool === 'h') {
+    const x = z.x0 + Math.min(60, w / 4);
+    return (
+      <group>
+        <mesh position={[((z.x0 + z.x1) / 2) * MM, pl.c * MM, (fz - z.depth / 2) * MM]} raycast={() => null}>
+          <boxGeometry args={[w * MM, t * MM, z.depth * MM]} />
+          <meshBasicMaterial color={ghostColor} transparent opacity={0.45} depthWrite={false} />
+        </mesh>
+        <DimLine a={[x, z.y0, fz]} b={[x, pl.c - t / 2, fz]} tick={[1, 0, 0]} label={`${pl.first}`} strong />
+        <DimLine a={[x, pl.c + t / 2, fz]} b={[x, z.y1, fz]} tick={[1, 0, 0]} label={`${pl.second}`} strong />
+        <DimLine a={[z.x0, pl.c + t / 2 + 25, fz]} b={[z.x1, pl.c + t / 2 + 25, fz]} tick={[0, 1, 0]} label={`${Math.round(w)}`} color="#64748b" />
+        <Html position={[(z.x1 - 10) * MM, pl.c * MM, fz * MM]} style={{ pointerEvents: 'none' }} zIndexRange={[20, 10]}>
+          <div className="place-hint">{pl.centered ? 'Középre · ' : ''}Kattints: fix polc ide</div>
+        </Html>
+      </group>
+    );
+  }
+  const y = z.y0 + Math.min(60, h / 4);
+  return (
+    <group>
+      <mesh position={[pl.c * MM, ((z.y0 + z.y1) / 2) * MM, (fz - z.depth / 2) * MM]} raycast={() => null}>
+        <boxGeometry args={[t * MM, h * MM, z.depth * MM]} />
+        <meshBasicMaterial color={ghostColor} transparent opacity={0.45} depthWrite={false} />
+      </mesh>
+      <DimLine a={[z.x0, y, fz]} b={[pl.c - t / 2, y, fz]} tick={[0, 1, 0]} label={`${pl.first}`} strong />
+      <DimLine a={[pl.c + t / 2, y, fz]} b={[z.x1, y, fz]} tick={[0, 1, 0]} label={`${pl.second}`} strong />
+      <DimLine a={[pl.c + t / 2 + 25, z.y0, fz]} b={[pl.c + t / 2 + 25, z.y1, fz]} tick={[1, 0, 0]} label={`${Math.round(h)}`} color="#64748b" />
+      <Html position={[pl.c * MM, (z.y1 - 10) * MM, fz * MM]} style={{ pointerEvents: 'none' }} zIndexRange={[20, 10]}>
+        <div className="place-hint">{pl.centered ? 'Középre · ' : ''}Kattints: válaszfal ide</div>
+      </Html>
     </group>
   );
 }
@@ -284,19 +422,41 @@ function Dimensions({ cab }: { cab: Cabinet }) {
   );
 }
 
-/** Szekrény szerkesztőben a levélzónák belméretei a front előtt. */
+/**
+ * Szekrény szerkesztőben a levélzónák belméretei a front előtt, és a polcok közötti
+ * nettó (hasznos) belmagasságok – a bútorlapok vastagsága nélkül.
+ */
 function ZoneDims({ zones, z }: { zones: ReturnType<typeof buildCabinet>['zones']; z: number }) {
   return (
     <>
       {zones
         .filter((zn) => zn.leaf && zn.x1 - zn.x0 > 60 && zn.y1 - zn.y0 > 40)
-        .map((zn) => (
-          <Html key={zn.zoneId} position={[((zn.x0 + zn.x1) / 2) * MM, ((zn.y0 + zn.y1) / 2) * MM, z]} center style={{ pointerEvents: 'none' }}>
-            <div className="zone-dim">
-              {Math.round(zn.x1 - zn.x0)} × {Math.round(zn.y1 - zn.y0)}
-            </div>
-          </Html>
-        ))}
+        .map((zn) => {
+          const cx = ((zn.x0 + zn.x1) / 2) * MM;
+          const openings = zn.openings ?? [];
+          return (
+            <group key={zn.zoneId}>
+              <Html position={[cx, (zn.y0 + 14) * MM, z]} center style={{ pointerEvents: 'none' }}>
+                <div className="zone-dim">
+                  {Math.round(zn.x1 - zn.x0)} × {Math.round(zn.y1 - zn.y0)}
+                </div>
+              </Html>
+              {openings.length > 1 &&
+                openings.map((o, i) => {
+                  const clear = o.y1 - o.y0;
+                  if (clear < 46 || zn.x1 - zn.x0 < 90) return null;
+                  return (
+                    <Html key={i} position={[cx, ((o.y0 + o.y1) / 2) * MM, z]} center style={{ pointerEvents: 'none' }}>
+                      <div className="clear-dim" title="Nettó hasznos belmagasság a lapok között">
+                        <b>{Math.round(clear)}</b>
+                        <span>nettó</span>
+                      </div>
+                    </Html>
+                  );
+                })}
+            </group>
+          );
+        })}
     </>
   );
 }

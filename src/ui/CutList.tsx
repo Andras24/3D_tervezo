@@ -1,39 +1,73 @@
 import { useMemo } from 'react';
-import { BOARD_WASTE, buildCutList, csvCell, cutListCsv, EDGE_WASTE, type CutSummary } from '../model/cutlist';
-import { buildHardwareList, type HardwareSummary } from '../model/hardware';
+import {
+  BOARD_WASTE,
+  buildCutList,
+  csvCell,
+  cutListCsv,
+  EDGE_SIDE_LABEL,
+  EDGE_WASTE,
+  materialsCsv,
+  type CutSummary,
+  costTotals,
+  type CostTotals,
+} from '../model/cutlist';
+import { buildDrillList, buildHardwareList, drillListCsv, type HardwareSummary } from '../model/hardware';
 import { useStore, type BottomTab } from '../store';
-import { Segmented } from './controls';
+import { NumberField, Segmented } from './controls';
 import { Icon } from './icons';
 
-/** Alsó panel: szabásjegyzék, vasalatlista és költségbecslés. */
+/** Alsó panel: szabásjegyzék, vasalatlista, furatlista és költségbecslés. */
 export function CutList() {
   const project = useStore((s) => s.project);
   const materials = useStore((s) => s.materials);
   const hardware = useStore((s) => s.hardware);
+  const mode = useStore((s) => s.editorMode);
+  const selId = useStore((s) => s.selectedCabinetId);
   const tab = useStore((s) => s.bottomTab);
   const setTab = useStore((s) => s.setBottomTab);
-  const cut = useMemo(() => buildCutList(project, materials), [project, materials]);
-  const hw = useMemo(() => buildHardwareList(project, materials, hardware), [project, materials, hardware]);
+  const setCostSettings = useStore((s) => s.setCostSettings);
+  // Szekrény szerkesztőben csak a kijelölt szekrény listáit mutatjuk.
+  const scopeProject = useMemo(() => {
+    if (mode === 'cabinet' && selId) {
+      const cab = project.cabinets.find((c) => c.id === selId);
+      if (cab) return { ...project, cabinets: [cab] };
+    }
+    return project;
+  }, [mode, selId, project]);
+  const cut = useMemo(() => buildCutList(scopeProject, materials, hardware), [scopeProject, materials, hardware]);
+  const hw = useMemo(() => buildHardwareList(scopeProject, materials, hardware), [scopeProject, materials, hardware]);
+  const drill = useMemo(() => buildDrillList(scopeProject, materials, hardware), [scopeProject, materials, hardware]);
+  const filtered = scopeProject !== project;
 
   const download = () => {
-    const csv = tab === 'hardware' ? hardwareCsv(hw) : cutListCsv(cut);
-    const blob = new Blob([csv], { type: 'text/csv;charset=utf-8' });
+    const table: Record<string, [string, string]> = {
+      cutlist: [cutListCsv(cut), 'szabasjegyzek'],
+      hardware: [hardwareCsv(hw), 'vasalatlista'],
+      drill: [drillListCsv(drill), 'furatlista'],
+      cost: [materialsCsv(cut), 'anyagigény'],
+    };
+    const [data, name] = table[tab] ?? table.cutlist;
+    const blob = new Blob([data], { type: 'text/csv;charset=utf-8' });
     const a = document.createElement('a');
     a.href = URL.createObjectURL(blob);
-    a.download = `${project.name || 'terv'} - ${tab === 'hardware' ? 'vasalatlista' : 'szabasjegyzek'}.csv`;
+    a.download = `${project.name || 'terv'} - ${name}.csv`;
     a.click();
     setTimeout(() => URL.revokeObjectURL(a.href), 1000);
   };
 
+  const cost = costTotals(cut, hw, project.costSettings);
+
   return (
     <div className="cutlist">
       <header>
+        {filtered && <span className="muted small">Csak a kijelölt szekrény</span>}
         <Segmented<Exclude<BottomTab, 'none'>>
           value={tab === 'none' ? 'cutlist' : tab}
           onChange={setTab}
           options={[
             { value: 'cutlist', label: 'Szabásjegyzék' },
             { value: 'hardware', label: 'Vasalatok' },
+            { value: 'drill', label: 'Fúrás' },
             { value: 'cost', label: 'Költség' },
           ]}
         />
@@ -43,9 +77,15 @@ export function CutList() {
               <span>
                 <b>{cut.panelCount}</b> lap
               </span>
+              {cut.sheetCount > 0 && (
+                <span>
+                  Táblaigény: <b>{cut.sheetCount} db</b>
+                </span>
+              )}
               {cut.byMaterial.map((m) => (
                 <span key={m.materialId}>
                   {m.name}: <b>{num(m.area, 2)} m²</b>
+                  {m.sheets != null && <span className="muted"> ({m.sheets} tábla)</span>}
                 </span>
               ))}
               <span>
@@ -58,18 +98,22 @@ export function CutList() {
               <b>{hw.totals.length}</b> féle tétel, összesen <b>{ft(hw.cost)}</b>
             </span>
           )}
+          {tab === 'drill' && (
+            <span>
+              <b>{drill.holes}</b> furat, <b>{drill.panels}</b> lapon, {drill.rows.length} féle
+            </span>
+          )}
           {tab === 'cost' && (
             <span>
-              Becsült anyagköltség: <b>{ft(totalCost(cut, hw))}</b>
+              Becsült anyagköltség: <b>{ft(cut.byMaterial.reduce((s, m) => s + m.cost, 0) + cut.byEdge.reduce((s, m) => s + m.cost, 0) + hw.cost)}</b>
+              {cost.labour > 0 && <span className="muted"> · munkadíjjal {ft(cost.total)}</span>}
             </span>
           )}
         </div>
         <div className="row-actions">
-          {tab !== 'cost' && (
-            <button className="btn" onClick={download}>
-              <Icon.download /> CSV
-            </button>
-          )}
+          <button className="btn" onClick={download} title={tab === 'cost' ? 'Anyagigény CSV' : 'CSV letöltése'}>
+            <Icon.download /> CSV
+          </button>
           <button className="icon-btn" title="Bezárás" onClick={() => setTab('none')}>
             <Icon.x />
           </button>
@@ -78,7 +122,17 @@ export function CutList() {
       <div className="table-wrap">
         {tab === 'cutlist' && <CutTable cut={cut} />}
         {tab === 'hardware' && <HardwareTable hw={hw} />}
-        {tab === 'cost' && <CostTable cut={cut} hw={hw} />}
+        {tab === 'drill' && <DrillTable drill={drill} />}
+        {tab === 'cost' && (
+          <CostTable
+            cut={cut}
+            hw={hw}
+            cost={cost}
+            labourPercent={project.costSettings?.labourPercent ?? 0}
+            rounding={project.costSettings?.rounding ?? 0}
+            onCost={setCostSettings}
+          />
+        )}
       </div>
     </div>
   );
@@ -97,14 +151,22 @@ function CutTable({ cut }: { cut: CutSummary }) {
           <th className="num">Vast.</th>
           <th className="num">Db</th>
           <th>Élzárás</th>
+          <th className="num">Terület</th>
         </tr>
       </thead>
       <tbody>
         {cut.rows.map((r) => (
           <tr key={r.key}>
             <td>{r.cabinet}</td>
-            <td>{r.name}</td>
-            <td>{r.materialName}</td>
+            <td>
+              {r.name}
+              {r.shape && <span className="shape-badge" title="Egyedi lapalak: a szabási méret a befoglaló téglalap">{r.shape}</span>}
+            </td>
+            <td>
+              {r.materialName}
+              {r.materialCode && <span className="muted small"> · {r.materialCode}</span>}
+              {r.supplier && <span className="muted small"> · {r.supplier}</span>}
+            </td>
             <td className="num">
               {fmt(r.length)} × {fmt(r.width)}
             </td>
@@ -114,7 +176,11 @@ function CutTable({ cut }: { cut: CutSummary }) {
             <td className="num">{fmt(r.thickness)}</td>
             <td className="num">{r.qty}</td>
             <td>
-              <EdgeMarks l={r.edgesL} w={r.edgesW} name={r.edgeName} />
+              <EdgeMarks l={r.edgesL} w={r.edgesW} sides={r.bandedSides} name={r.edgeName} />
+            </td>
+            <td className="num">
+              {num(r.area, 3)}
+              {r.grain && <span className="grain-tag" title="Erezet: a lap nem forgatható">E</span>}
             </td>
           </tr>
         ))}
@@ -141,6 +207,7 @@ function HardwareTable({ hw }: { hw: HardwareSummary }) {
             <tr key={t.hardwareId}>
               <td>
                 {t.name}
+                {t.code && <span className="muted small"> · {t.code}</span>}
                 {t.missing && <span className="warn-tag">nincs a könyvtárban</span>}
               </td>
               <td className="num">
@@ -178,9 +245,65 @@ function HardwareTable({ hw }: { hw: HardwareSummary }) {
   );
 }
 
-function CostTable({ cut, hw }: { cut: CutSummary; hw: HardwareSummary }) {
-  const boards = cut.byMaterial.reduce((s, m) => s + m.cost, 0);
-  const edges = cut.byEdge.reduce((s, m) => s + m.cost, 0);
+function DrillTable({ drill }: { drill: ReturnType<typeof buildDrillList> }) {
+  if (!drill.rows.length) {
+    return (
+      <p className="muted pad">
+        Nincs furatlista: a vasalatoknál válassz pántot, fogantyút vagy polctartót, és a Könyvtárban add meg a furatképet
+        (Ø, mélység). A furatok a 3D nézetben is látszanak, ha a vasalatok megjelenítése be van kapcsolva.
+      </p>
+    );
+  }
+  return (
+    <table>
+      <thead>
+        <tr>
+          <th>Korpusz</th>
+          <th>Lap</th>
+          <th>Vasalat</th>
+          <th>Oldal</th>
+          <th className="num">X</th>
+          <th className="num">Y</th>
+          <th className="num">Ø</th>
+          <th className="num">Mélység</th>
+          <th className="num">Db</th>
+        </tr>
+      </thead>
+      <tbody>
+        {drill.rows.map((r) => (
+          <tr key={r.key}>
+            <td>{r.cabinet}</td>
+            <td>{r.panel}</td>
+            <td>{r.hardware}</td>
+            <td>{r.face}</td>
+            <td className="num">{fmt(r.x)}</td>
+            <td className="num">{fmt(r.y)}</td>
+            <td className="num">{fmt(r.diameter)}</td>
+            <td className="num">{fmt(r.depth)}</td>
+            <td className="num">{r.qty}</td>
+          </tr>
+        ))}
+      </tbody>
+    </table>
+  );
+}
+
+
+function CostTable({
+  cut,
+  hw,
+  cost,
+  labourPercent,
+  rounding,
+  onCost,
+}: {
+  cut: CutSummary;
+  hw: HardwareSummary;
+  cost: CostTotals;
+  labourPercent: number;
+  rounding: number;
+  onCost: (patch: { labourPercent?: number; rounding?: number }) => void;
+}) {
   const missingPrice = [...cut.byMaterial.filter((m) => !m.price), ...cut.byEdge.filter((e) => !e.price), ...hw.totals.filter((t) => !t.price)];
   return (
     <div className="cost">
@@ -189,50 +312,71 @@ function CostTable({ cut, hw }: { cut: CutSummary; hw: HardwareSummary }) {
           <tr>
             <th>Tétel</th>
             <th className="num">Mennyiség</th>
-            <th className="num">Ráhagyással</th>
+            <th className="num">Táblák</th>
+            <th className="num">Kihasználtság</th>
             <th className="num">Egységár</th>
             <th className="num">Összesen</th>
           </tr>
         </thead>
         <tbody>
           <tr className="group">
-            <td colSpan={5}>Lapanyagok (+{Math.round(BOARD_WASTE * 100)}% szabási hulladék)</td>
+            <td colSpan={6}>Lapanyagok (táblaigény szerint{cut.sheetCount === 0 ? `, +${Math.round(BOARD_WASTE * 100)}% hulladék` : ''})</td>
           </tr>
           {cut.byMaterial.map((m) => (
             <tr key={m.materialId}>
-              <td>{m.name}</td>
-              <td className="num">{num(m.area, 2)} m²</td>
-              <td className="num">{num(m.area * (1 + BOARD_WASTE), 2)} m²</td>
+              <td>
+                {m.name}
+                {m.code && <span className="muted small"> · {m.code}</span>}
+                {m.supplier && <span className="muted small"> · {m.supplier}</span>}
+              </td>
+              <td className="num">{num(m.sheetArea, 2)} m²</td>
+              <td className="num">{m.sheets ?? '–'}</td>
+              <td className="num">{m.yieldPct != null ? `${num(m.yieldPct, 1)}%` : '–'}</td>
               <td className="num">{m.price ? `${ft(m.price)}/m²` : '–'}</td>
               <td className="num">{ft(m.cost)}</td>
             </tr>
           ))}
           <tr className="group">
-            <td colSpan={5}>Élzárók (+{Math.round(EDGE_WASTE * 100)}%)</td>
+            <td colSpan={6}>Élzárók (+{Math.round(EDGE_WASTE * 100)}%)</td>
           </tr>
           {cut.byEdge.map((e) => (
             <tr key={e.materialId || 'none'}>
               <td>{e.name}</td>
               <td className="num">{num(e.meters, 1)} fm</td>
-              <td className="num">{num(e.meters * (1 + EDGE_WASTE), 1)} fm</td>
+              <td colSpan={2} />
               <td className="num">{e.price ? `${ft(e.price)}/fm` : '–'}</td>
               <td className="num">{ft(e.cost)}</td>
             </tr>
           ))}
           <tr className="group">
-            <td colSpan={5}>Vasalatok</td>
+            <td colSpan={6}>Vasalatok</td>
           </tr>
           <tr>
             <td>{hw.totals.length} féle tétel (részletek a Vasalatok fülön)</td>
-            <td colSpan={3} />
+            <td colSpan={4} />
             <td className="num">{ft(hw.cost)}</td>
           </tr>
+          {labourPercent > 0 && (
+            <tr>
+              <td>Munkadíj ({num(labourPercent, 0)}%)</td>
+              <td colSpan={4} />
+              <td className="num">{ft(cost.labour)}</td>
+            </tr>
+          )}
           <tr className="total">
-            <td colSpan={4}>Becsült anyagköltség (munkadíj és szabás nélkül)</td>
-            <td className="num">{ft(boards + edges + hw.cost)}</td>
+            <td colSpan={5}>Becsült ár (munkadíjjal{rounding > 0 ? `, ${rounding} Ft-ra kerekítve` : ''})</td>
+            <td className="num">{ft(cost.rounded)}</td>
           </tr>
         </tbody>
       </table>
+      <div className="cost-settings">
+        <NumberField label="Munkadíj" unit="%" value={labourPercent} min={0} max={200} onChange={(v) => onCost({ labourPercent: v ?? 0 })} />
+        <NumberField label="Kerekítés" value={rounding} min={0} max={10000} step={10} onChange={(v) => onCost({ rounding: v ?? 0 })} />
+        <p className="muted small">
+          A lapanyag-költség a táblák számából jön (a táblaméret a Könyvtárban állítható), így a szabási hulladék is benne van
+          {cut.sheetWasteCost > 0 ? ` (${ft(cut.sheetWasteCost)} hulladék)` : ''}.
+        </p>
+      </div>
       {missingPrice.length > 0 && (
         <p className="muted small pad">
           Ár nélküli tételek: {missingPrice.map((m) => m.name).join(', ')}. Az árakat a Könyvtárban lehet megadni.
@@ -242,14 +386,10 @@ function CostTable({ cut, hw }: { cut: CutSummary; hw: HardwareSummary }) {
   );
 }
 
-function totalCost(cut: CutSummary, hw: HardwareSummary): number {
-  return cut.byMaterial.reduce((s, m) => s + m.cost, 0) + cut.byEdge.reduce((s, m) => s + m.cost, 0) + hw.cost;
-}
-
 function hardwareCsv(hw: HardwareSummary): string {
   const lines: (string | number)[][] = [
-    ['Tétel', 'Mennyiség', 'Egység', 'Egységár', 'Összesen'],
-    ...hw.totals.map((t) => [t.name, t.qty, t.unit, t.price, Math.round(t.cost)]),
+    ['Tétel', 'Kód', 'Mennyiség', 'Egység', 'Egységár', 'Összesen'],
+    ...hw.totals.map((t) => [t.name, t.code ?? '', t.qty, t.unit, t.price, Math.round(t.cost)]),
   ];
   return '﻿' + lines.map((l) => l.map((c) => csvCell(String(c))).join(';')).join('\r\n');
 }
@@ -265,10 +405,11 @@ function ft(v: number): string {
 }
 
 /** Kis rajz: a lap négy éle, a zártak vastagon. */
-function EdgeMarks({ l, w, name }: { l: number; w: number; name: string }) {
+function EdgeMarks({ l, w, sides, name }: { l: number; w: number; sides: string[]; name: string }) {
   if (!l && !w) return <span className="muted">–</span>;
+  const labels = sides.map((s) => EDGE_SIDE_LABEL[s as keyof typeof EDGE_SIDE_LABEL]).join(', ');
   return (
-    <span className="edge-marks" title={`${name}: hossz mentén ${l}, szélesség mentén ${w}`}>
+    <span className="edge-marks" title={`${name}: ${labels || 'élzárás'} (hossz mentén ${l}, szélesség mentén ${w})`}>
       <svg width="34" height="20" viewBox="0 0 34 20">
         <rect x="3" y="3" width="28" height="14" fill="none" stroke="currentColor" strokeOpacity=".25" />
         {l >= 1 && <line x1="3" y1="17" x2="31" y2="17" stroke="currentColor" strokeWidth="3" />}
@@ -276,7 +417,7 @@ function EdgeMarks({ l, w, name }: { l: number; w: number; name: string }) {
         {w >= 1 && <line x1="3" y1="3" x2="3" y2="17" stroke="currentColor" strokeWidth="3" />}
         {w >= 2 && <line x1="31" y1="3" x2="31" y2="17" stroke="currentColor" strokeWidth="3" />}
       </svg>
-      <small>{name}</small>
+      <small>{labels || name}</small>
     </span>
   );
 }

@@ -1,5 +1,5 @@
 import { cloneConstruction, materialById } from './defaults';
-import type { Cabinet, Construction, Material, Panel, PanelRole, Zone, ZoneBox } from './types';
+import type { Cabinet, Construction, DrawerSystem, Hardware, Material, Panel, PanelEdgeSide, PanelRole, Zone, ZoneBox } from './types';
 
 /**
  * A korpusz koordinátarendszere (mm): x jobbra (0..szélesség), y fel (0..magasság),
@@ -53,6 +53,8 @@ export interface CabinetGeometry {
   zones: ZoneBox[];
   /** Hibák/figyelmeztetések (pl. túl kicsi zóna). */
   warnings: string[];
+  /** Fiókonként a választott névleges hossz (NL, mm), ha a fiókcsúszó katalógusos fiókrendszer. */
+  drawers: { zoneId: string; nl: number }[];
 }
 
 interface Ctx {
@@ -75,6 +77,15 @@ interface Ctx {
   panels: Panel[];
   zones: ZoneBox[];
   warnings: string[];
+  /** A kiválasztott fiókcsúszó katalógusadatai (ha vannak). */
+  drawerSystem?: DrawerSystem;
+  drawers: CabinetGeometry['drawers'];
+}
+
+/** A leghosszabb névleges hossz, amely a rendelkezésre álló mélységbe fér (a katalógus szerint NL + 3 mm kell). */
+export function pickNominalLength(sys: DrawerSystem, avail: number): number | null {
+  const fit = sys.lengths.map((l) => l.nl).filter((nl) => nl + 3 <= avail + 2);
+  return fit.length ? Math.max(...fit) : null;
 }
 
 function addPanel(
@@ -114,28 +125,34 @@ function addPanel(
   const lenDim = face.find((d) => d.axis === lenAxis)!;
   const widDim = face.find((d) => d.axis !== lenAxis)!;
 
-  let edgesL = 0;
-  let edgesW = 0;
+  // Az élek fizikai oldala: a hossz mentén futó élek a szélesség két szélén,
+  // a szélesség mentén futók a hossz két végén vannak.
+  const widAxis = face.find((d) => d.axis !== lenAxis)!.axis;
+  const sideOf = (axis: 'x' | 'y' | 'z', max: boolean): PanelEdgeSide =>
+    axis === 'x' ? (max ? 'right' : 'left') : axis === 'y' ? (max ? 'top' : 'bottom') : max ? 'front' : 'back';
+  const alongLength = [sideOf(widAxis, false), sideOf(widAxis, true)];
+  const alongWidth = [sideOf(lenAxis, false), sideOf(lenAxis, true)];
   const banded = opts.banded ?? 'none';
-  if (banded === 'all') {
-    edgesL = 2;
-    edgesW = 2;
-  } else if (banded === 'front' || banded === 'top') {
-    // A látható él iránya: elülső élnél a nem-z tengely, felső élnél a nem-y tengely.
-    const edgeAxis = banded === 'front' ? face.find((d) => d.axis !== 'z')?.axis : face.find((d) => d.axis !== 'y')?.axis;
-    if (edgeAxis === lenAxis) edgesL = 1;
-    else if (edgeAxis) edgesW = 1;
-  }
+  const visible = banded === 'all' ? [...alongLength, ...alongWidth] : banded === 'front' ? ['front' as const] : banded === 'top' ? ['top' as const] : [];
+  let bandedEdges = visible.filter((s) => alongLength.includes(s) || alongWidth.includes(s));
+  let edgesL = bandedEdges.filter((s) => alongLength.includes(s)).length;
+  let edgesW = bandedEdges.filter((s) => alongWidth.includes(s)).length;
 
   // Ha a korpuszhoz nincs élzáró választva, nincs élzárás.
   const edgeId = edgesL + edgesW > 0 ? (opts.edgeId ?? (banded === 'all' ? ctx.cab.materials.frontEdge : ctx.cab.materials.edge)) : '';
   if (!edgeId) {
     edgesL = 0;
     edgesW = 0;
+    bandedEdges = [];
   }
 
+  const zk = opts.zoneId ?? 'body';
+  const nth = ctx.panels.filter((q) => (q.zoneId ?? 'body') === zk && q.role === role).length;
+  const key = `${zk}:${role}:${nth}`;
   ctx.panels.push({
     id: `${ctx.cab.id}:${ctx.panels.length}`,
+    key,
+    shape: ctx.cab.shapes?.[key],
     cabinetId: ctx.cab.id,
     zoneId: opts.zoneId,
     role,
@@ -149,6 +166,7 @@ function addPanel(
     edgesL,
     edgesW,
     edgeId: edgeId || undefined,
+    bandedEdges: bandedEdges.length ? bandedEdges : undefined,
     hinge: opts.hinge,
     slide: opts.slide,
   });
@@ -174,10 +192,48 @@ export function childSizes(zone: Zone, available: number, t: number): number[] {
   return out;
 }
 
-function layoutZone(ctx: Ctx, zone: Zone, box: Omit<ZoneBox, 'zoneId' | 'leaf' | 'level'>, level: number): void {
+/**
+ * Osztás kiosztása: a megadott méretek közül a fix értékek maradnak, a többiek (null) a
+ * maradékot egyenlően kapják; ha minden fix, az eltérést az utolsó veszi fel.
+ * `consumed` a fixen foglalt hely (pl. lapvastagságok), ezt előbb levonjuk.
+ */
+export function distributeSizes(total: number, wanted: (number | null)[] | undefined, count: number, consumed = 0): number[] {
+  const n = Math.max(1, Math.floor(count));
+  const free = total - consumed;
+  const arr: (number | null)[] = Array.from({ length: n }, (_, i) => wanted?.[i] ?? null);
+  const fixed = arr.reduce<number>((s, v) => s + (v ?? 0), 0);
+  const autoCount = arr.filter((v) => v == null).length;
+  const auto = autoCount > 0 ? (free - fixed) / autoCount : 0;
+  const out = arr.map((v) => (v == null ? auto : v));
+  if (autoCount === 0) out[n - 1] += free - fixed;
+  return out.map((v) => Math.max(0, v));
+}
+
+/**
+ * A rekesz nettó (hasznos) belmagasságai alulról felfelé: a fenék, a polcok és a tető
+ * közötti szabad távolság, a bútorlapok vastagsága nélkül. A `shelfPositions` adja a
+ * kézi nyílásméreteket, az üres helyek automatikusan oszlanak.
+ */
+export function zoneOpenings(zone: Zone, y0: number, y1: number, t: number): { y0: number; y1: number }[] {
+  const h = y1 - y0;
+  const n = zone.front.type === 'drawers' ? 0 : Math.max(0, zone.shelves);
+  if (n === 0) return [{ y0, y1 }];
+  const sizes = distributeSizes(h, zone.shelfPositions, n + 1, n * t);
+  const out: { y0: number; y1: number }[] = [];
+  let y = y0;
+  for (const s of sizes) {
+    const top = Math.min(y1, y + s);
+    out.push({ y0: y, y1: top });
+    y = top + t;
+  }
+  return out;
+}
+
+function layoutZone(ctx: Ctx, zone: Zone, box: Omit<ZoneBox, 'zoneId' | 'leaf' | 'level' | 'openings'>, level: number): void {
   const { cab, t } = ctx;
   const leaf = !zone.split || zone.split.children.length === 0;
-  ctx.zones.push({ ...box, zoneId: zone.id, leaf, level });
+  const openings = leaf ? zoneOpenings(zone, box.y0, box.y1, t) : undefined;
+  ctx.zones.push({ ...box, zoneId: zone.id, leaf, level, openings });
   const w = box.x1 - box.x0;
   const h = box.y1 - box.y0;
   if (w < 1 || h < 1) {
@@ -234,17 +290,31 @@ function layoutZone(ctx: Ctx, zone: Zone, box: Omit<ZoneBox, 'zoneId' | 'leaf' |
     });
   }
 
-  // Állítható polcok (csak levélzónában és ha nincs fiók).
+  // Állítható polcok (csak levélzónában és ha nincs fiók); a hely a nyílásokból jön.
   if (leaf && zone.shelves > 0 && zone.front.type !== 'drawers') {
-    const n = zone.shelves;
-    const spacing = (h - n * t) / (n + 1);
-    for (let i = 0; i < n; i++) {
-      const y0 = box.y0 + spacing * (i + 1) + t * i;
+    const opens = openings ?? zoneOpenings(zone, box.y0, box.y1, t);
+    for (let i = 0; i < zone.shelves; i++) {
+      const y0 = opens[Math.min(i, opens.length - 1)].y1;
       addPanel(ctx, 'shelf', cab.materials.carcass, box.x0 + 1, box.x1 - 1, y0, y0 + t, ctx.zb + 5, frontLimit(ctx) - ctx.c.setbacks.shelf, { zoneId: zone.id, banded: 'front' });
+      if (Math.round(opens[Math.min(i, opens.length - 1)].y1 - opens[Math.min(i, opens.length - 1)].y0) < 60) {
+        ctx.warnings.push(`„${cab.name}”: túl alacsony nyílás a polc alatt (${Math.round(opens[i]?.y1 - opens[i]?.y0)} mm).`);
+      }
     }
   }
 
   if (zone.front.type !== 'none') addFronts(ctx, zone, box);
+}
+
+/**
+ * Fiókelők kész magassága egy zónára (előnézethez): a kézi méretek + a maradék egyenlően,
+ * a front hézagai levonva.
+ */
+export function zoneFrontHeights(box: ZoneBox, zone: Zone, c: Construction): number[] {
+  const g = c.gaps;
+  const top = box.outer.top ? g.top : g.between / 2;
+  const bottom = box.outer.bottom ? g.bottom : g.between / 2;
+  const n = Math.max(1, zone.front.count || 1);
+  return distributeSizes(box.y1 - box.y0 - top - bottom, zone.front.sizes, n, (n - 1) * g.between);
 }
 
 /** A belső elemek elülső síkja: közézáródó frontnál a front mögött. */
@@ -314,29 +384,60 @@ function addFronts(ctx: Ctx, zone: Zone, box: Box): void {
     if (inset) ctx.warnings.push(`„${cab.name}”: a tolóajtó mindig a korpusz elé kerül (ráütődő).`);
   } else if (type === 'drawers') {
     const n = Math.max(1, zone.front.count || 1);
-    const fh = (r.y1 - r.y0 - (n - 1) * gb) / n;
+    // A fiókelők kész magassága: kézi méretek + a maradék egyenlően.
+    const heights = distributeSizes(r.y1 - r.y0, zone.front.sizes, n, (n - 1) * gb);
+    if (heights.some((v) => v < 60)) ctx.warnings.push(`„${cab.name}”: túl alacsony fiókelő (${Math.round(Math.min(...heights))} mm).`);
     const innerH = (box.y1 - box.y0) / n;
     const dm = materialById(ctx.mats, cab.materials.drawer);
     const dt = dm.thickness;
     const dr = c.drawer;
-    const bw = box.x1 - box.x0 - 2 * dr.sideGap;
+    const sys = ctx.drawerSystem;
+    const lw = box.x1 - box.x0;
     const frontZ = frontLimit(ctx);
     const bz1 = frontZ - 2;
     const avail = bz1 - ctx.zb;
-    // Hátsó referencia: csúszóhosszra kerekítve (50 mm-es lépés), a zóna hátuljáig, vagy fix mélység.
+    // Hátsó referencia: katalógusos rendszernél a leghosszabb beférő NL; egyébként
+    // csúszóhosszra kerekítve (50 mm-es lépés), a zóna hátuljáig, vagy fix mélység.
     let depth: number;
-    if (dr.backRef === 'zone') depth = avail - dr.backGap;
+    let nl: number | null = null;
+    if (sys) {
+      nl = pickNominalLength(sys, avail);
+      if (nl == null) {
+        nl = Math.min(...sys.lengths.map((l) => l.nl));
+        ctx.warnings.push(`„${cab.name}”: a legrövidebb fiókrendszer (NL ${nl} mm) sem fér a ${Math.round(avail)} mm mély zónába.`);
+      }
+      depth = nl - sys.lengthDeduct;
+    } else if (dr.backRef === 'zone') depth = avail - dr.backGap;
     else if (dr.backRef === 'depth') depth = dr.depth;
     else depth = Math.max(250, Math.min(600, Math.floor((avail - 8) / 50) * 50));
-    if (depth > avail + 0.5) ctx.warnings.push(`„${cab.name}”: a fiókdoboz (${Math.round(depth)} mm) mélyebb, mint a zóna (${Math.round(avail)} mm).`);
+    if (!sys && depth > avail + 0.5) ctx.warnings.push(`„${cab.name}”: a fiókdoboz (${Math.round(depth)} mm) mélyebb, mint a zóna (${Math.round(avail)} mm).`);
+    // Fa fiók külső szélessége: vezetősínnél a katalógus belső szélességéből (LW − levonás + 2 oldal).
+    const bw = sys?.kind === 'runner' ? lw - sys.widthDeduct + 2 * dt : lw - 2 * dr.sideGap;
     if (bw < 150) ctx.warnings.push(`„${cab.name}”: a fiók túl keskeny (${Math.round(bw)} mm).`);
     if (avail < 250) ctx.warnings.push(`„${cab.name}”: a korpusz túl sekély a fiókhoz.`);
+    let fy = r.y0;
     for (let i = 0; i < n; i++) {
-      const fy0 = r.y0 + i * (fh + gb);
+      const fh = heights[i];
+      const fy0 = fy;
+      fy = fy0 + fh + gb;
       addPanel(ctx, 'drawer-front', fm, r.x0, r.x1, fy0, fy0 + fh, z0, z1, { zoneId: zone.id, banded: 'all', name: `Fiókelő ${i + 1}` });
+      if (nl != null) ctx.drawers.push({ zoneId: zone.id, nl });
       // Fiókdoboz az elő mögött, a fiók szabály szerint.
       const slotY0 = box.y0 + i * innerH;
       const by0 = slotY0 + dr.bottomGap;
+      const bz0 = bz1 - depth;
+      if (sys?.kind === 'box') {
+        // Fém kávás doboz: fából csak a fenéklap (LW − x × NL − y) és a fahátfal készül; a kávát a 3D nézet rajzolja.
+        const sideH = sys.sideHeight ?? 80;
+        if (by0 + sideH > slotY0 + innerH + 0.5) ctx.warnings.push(`„${cab.name}”: a ${sideH} mm-es káva nem fér a fiók helyére.`);
+        const fw = lw - sys.widthDeduct;
+        const fx0 = box.x0 + (lw - fw) / 2;
+        addPanel(ctx, 'drawer-bottom', cab.materials.drawer, fx0, fx0 + fw, by0, by0 + dt, bz0, bz1, { zoneId: zone.id, name: 'Fiókfenék' });
+        const bkw = lw - (sys.backWidthDeduct ?? sys.widthDeduct);
+        const kx0 = box.x0 + (lw - bkw) / 2;
+        addPanel(ctx, 'drawer-back', cab.materials.drawer, kx0, kx0 + bkw, by0 + dt, by0 + dt + (sys.backHeight ?? 80), bz0, bz0 + dt, { zoneId: zone.id, banded: 'top' });
+        continue;
+      }
       const bb = ctx.bt;
       let total: number;
       if (dr.topRef === 'height') total = dr.height;
@@ -346,9 +447,8 @@ function addFronts(ctx: Ctx, zone: Zone, box: Box): void {
       }
       if (by0 + total > slotY0 + innerH + 0.5) ctx.warnings.push(`„${cab.name}”: a fiókdoboz magasabb, mint a fiók helye.`);
       const bh = Math.max(40, total - bb);
-      const bx0 = box.x0 + dr.sideGap;
+      const bx0 = box.x0 + (lw - bw) / 2;
       const bx1 = bx0 + bw;
-      const bz0 = bz1 - depth;
       addPanel(ctx, 'drawer-bottom', cab.materials.back, bx0, bx1, by0, by0 + bb, bz0, bz1, { zoneId: zone.id });
       addPanel(ctx, 'drawer-side', cab.materials.drawer, bx0, bx0 + dt, by0 + bb, by0 + bb + bh, bz0, bz1, { zoneId: zone.id, banded: 'top' });
       addPanel(ctx, 'drawer-side', cab.materials.drawer, bx1 - dt, bx1, by0 + bb, by0 + bb + bh, bz0, bz1, { zoneId: zone.id, banded: 'top' });
@@ -358,13 +458,14 @@ function addFronts(ctx: Ctx, zone: Zone, box: Box): void {
   }
 }
 
-export function buildCabinet(cab: Cabinet, mats: Material[]): CabinetGeometry {
+export function buildCabinet(cab: Cabinet, mats: Material[], hardware?: Hardware[]): CabinetGeometry {
   const t = materialById(mats, cab.materials.carcass).thickness;
   const bt = materialById(mats, cab.materials.back).thickness;
   const tf = materialById(mats, cab.materials.front).thickness;
   const c = cloneConstruction(cab.construction);
   const { width: W, height: H, depth: D } = cab;
-  const P = Math.max(0, cab.plinth);
+  // Láb és lábazat nélkül a korpusz a padlóra áll, a lábazat magassága nem számít.
+  const P = c.plinthType === 'none' ? 0 : Math.max(0, cab.plinth);
   const m = cab.materials.carcass;
   const band = c.carcassEdges === 'all' ? 'all' : 'front';
   const edge = cab.materials.edge;
@@ -376,7 +477,8 @@ export function buildCabinet(cab: Cabinet, mats: Material[]): CabinetGeometry {
   const parts = cab.parts ?? { top: true, bottom: true, left: true, right: true, back: true };
   const lt = parts.left ? t : 0;
   const rt = parts.right ? t : 0;
-  const ctx: Ctx = { cab, mats, t, bt, tf, c, zb, zc, topT: t, bottomT: t, leftT: lt, rightT: rt, panels: [], zones: [], warnings: [] };
+  const drawerSystem = cab.hardware.slide ? hardware?.find((h) => h.id === cab.hardware.slide)?.drawer : undefined;
+  const ctx: Ctx = { cab, mats, t, bt, tf, c, zb, zc, topT: t, bottomT: t, leftT: lt, rightT: rt, panels: [], zones: [], warnings: [], drawerSystem, drawers: [] };
 
   // Függőleges rend: a korpusz alja (külön lábazatnál a lábazat fölött), a fenék és a tető helye.
   const separate = (c.plinthType === 'separate' || c.plinthType === 'legs') && P > 0;
@@ -437,5 +539,5 @@ export function buildCabinet(cab: Cabinet, mats: Material[]): CabinetGeometry {
   ctx.topT = H - iy1;
   ctx.bottomT = bT;
   layoutZone(ctx, cab.root, { x0: lt, x1: W - rt, y0: iy0, y1: iy1, depth: D - zb, outer: { left: true, right: true, bottom: true, top: true } }, 0);
-  return { panels: ctx.panels, legs: separate ? legPositions(W, D, P, legsOnly ? cab.plinthSetback : cab.plinthSetback + t + 40, zc) : [], zones: ctx.zones, warnings: ctx.warnings };
+  return { panels: ctx.panels, legs: separate ? legPositions(W, D, P, legsOnly ? cab.plinthSetback : cab.plinthSetback + t + 40, zc) : [], zones: ctx.zones, warnings: ctx.warnings, drawers: ctx.drawers };
 }

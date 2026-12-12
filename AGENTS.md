@@ -28,16 +28,18 @@ npm run package  # build + scripts/package.mjs -> release/
 
 - `src/model/` – adatmodell mm-ben: `types.ts`, `defaults.ts`, `normalize.ts`, `zones.ts`,
   `geometry.ts` (korpusz → lapok), `cutlist.ts` (szabásjegyzék), `hardware.ts`, `snap.ts`
-  (mágneses illesztés), `presets.ts`, `walls.ts` (falak, sarokszög, nyílások, falhurkok).
+  (mágneses illesztés), `presets.ts`, `walls.ts` (falak, sarokszög, nyílások, falhurkok), `shape.ts` (lapalak: síktengelyek,
+  kontúr, kivágások), `placement.ts` (polc/válaszfal berajzolásának helye és méretei), `blumCatalog.ts` (Blum 2024/2025 katalógus: cikkszámok, NL-hosszak, fiókszabási képletek).
 - `src/three/` – `Scene.tsx`, `CabinetView.tsx`, `Interaction.tsx` (szabad mozgatás,
-  húzásos méretezés, `SnapGuides`, `ScreenSize`), `Walls.tsx`, `Preview.tsx` (önálló ortho
+  húzásos méretezés, `SnapGuides`, `ScreenSize`), `Walls.tsx`, `DimLine.tsx` (3D méretvonal), `HardwareView.tsx` (pántok, polctartók,
+  fióksínek), `shapeGeometry.ts` (alakos lap kihúzott teste), `Preview.tsx` (önálló ortho
   előnézet), `Legs.tsx`, `textures.ts`.
 - `src/ui/` – `App.tsx`, `MenuBar.tsx`, `Ribbon.tsx`, `ProjectTree.tsx`, `Inspector.tsx`,
   `Construction.tsx` (szabálykészletek, élő előnézet), `NewCabinet.tsx`, `ViewDocks.tsx`,
   `CutList.tsx`, `Library.tsx`, `ServerProjects.tsx`, `ViewBar.tsx`, `FloorPlan.tsx`
   (alaprajz-szerkesztő), `RoomInspector.tsx` (helyiség/falak), `ColorField.tsx`
-  (színek: paletta, RAL, HEX).
-- `tests/` – `geometry.test.ts`, `walls.test.ts` (`npx vitest run`: 2 fájl, 34 teszt).
+  (színek: paletta, RAL, HEX), `ShapeEditor.tsx` (lapalak-szerkesztő).
+- `tests/` – `geometry.test.ts`, `walls.test.ts`, `shape.test.ts` (`npx vitest run`: 3 fájl, 47 teszt).
 - `src/store.ts` – zustand store; `beginLive`/`live`/`endLive` (egy húzás = egy visszavonás),
   dokkolt nézetek és mágnes-beállítás localStorage-ban.
 - `public/api/` – saját adatbázis a terveknek; belépés és ügyfélnevek a CRM
@@ -52,12 +54,23 @@ npm run package  # build + scripts/package.mjs -> release/
 - **Vizuális szabály (András):** minden új funkció látványos és önmagát magyarázó legyen –
   minden beállításhoz élő előnézet / frissülő illusztráció (mint a Polyboard párbeszédablakai).
   Húzás közben is legyen élő visszajelzés (illesztési vezetővonalak, méretkiírás).
-- **Kiadás:** `npm run package` után a `release/` tartalma:
+- **Kiadás:** minden javítás után futtasd az `npm run package` parancsot, hogy a
+  `release/1_webtarhely_aldomain/` mindig a legfrissebb, feltölthető build legyen. Ezután a
+  `release/` tartalma:
   `1_webtarhely_aldomain/` (a dist tartalma az aldomain gyökerébe), `2_crm/`
   (`designer_api.php` a CRM gyökerébe), `3_adatbazis/` (SQL-ek), `OLVASS_EL.txt`.
   Az `OLVASS_EL.txt` a `scripts/package.mjs` `MOST` szövegéből jön: minden kiadásnál írd át,
   pontosan mit kell feltölteni és lefuttatni.
 - Új adatbázis-változás = új fájl a `database/` mappában, következő szabad sorszámmal.
+
+## Lapalak és lapkulcs
+
+- `Panel.key` = `zónaId:szerep:sorszám` – stabil, ehhez kötődik a `Cabinet.shapes[key]` (egyedi
+  kontúr és kivágások). A `Panel.id` sorszám alapú, változhat, ne kösd hozzá adatot.
+- Az alak a lap síkjában (U × V, mm, bal-alsó origó); méretváltozáskor a kontúr arányosan nyúlik,
+  a kivágások mm-ben maradnak. Szabásjegyzékben a befoglaló téglalap + „alakos” jelölés.
+- Szekrény szerkesztőben: dupla kattintás egy lapra = lapalak-szerkesztő; „Polc/Válaszfal
+  rajzolása” eszköz (Esc kilép), rekesz fölött az egér a belméreteket mutatja.
 
 ## Ismert buktatók
 

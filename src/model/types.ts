@@ -43,6 +43,49 @@ export interface Hole {
   depth: number;
 }
 
+/**
+ * Fiókrendszer a gyártói katalógus szerint (LW = belső korpuszszélesség, NL = névleges hossz).
+ * 'box': fém kávás doboz, fából csak a fenéklap és a hátfal készül;
+ * 'runner': fa fiók rejtett vezetősínnel (belső fiókszélesség és fiókhossz a képlet szerint).
+ */
+export interface DrawerSystem {
+  kind: 'box' | 'runner';
+  /** Kapható névleges hosszak a sín (és doboznál a káva-készlet) cikkszámával. */
+  lengths: { nl: number; code: string; sideCode?: string }[];
+  /** Doboz: fenéklap szélessége = LW − widthDeduct. Vezetősín: belső fiókszélesség = LW − widthDeduct. */
+  widthDeduct: number;
+  /** Doboz: fenéklap hossza = NL − lengthDeduct. Vezetősín: fiókhossz = NL − lengthDeduct. */
+  lengthDeduct: number;
+  /** Doboz: fahátfal szélessége = LW − backWidthDeduct. */
+  backWidthDeduct?: number;
+  /** Doboz: fahátfal magassága (mm). */
+  backHeight?: number;
+  /** Doboz: káva magassága (mm). */
+  sideHeight?: number;
+  /** Doboz: káva vastagsága (mm, a 3D nézethez). */
+  sideThickness?: number;
+}
+
+/**
+ * Felnyíló (AVENTOS) erőhordozó vagy emelőkar készlet. KH = korpuszmagasság (mm), FG = előlapsúly
+ * a kétszeres fogantyúsúllyal (kg), LF (teljesítményfaktor) = KH × FG. Amelyik tartomány meg van adva,
+ * annak teljesülnie kell. Az extras tételek készletenként egyszer kellenek (takarósapka, előlaprögzítő…).
+ */
+export interface LiftKit {
+  system: string;
+  /** Rendszerek sorrendje a választásnál: a kisebb az elsődleges (HK top 1, HL top 2, HS top 3). */
+  rank: number;
+  /** 'arm': emelőkar készlet, a rendszer erőhordozója mellé választjuk. */
+  part?: 'arm';
+  khMin: number;
+  khMax: number;
+  lfMin?: number;
+  lfMax?: number;
+  fgMin?: number;
+  fgMax?: number;
+  extras?: string[];
+}
+
 export interface Hardware {
   id: string;
   name: string;
@@ -58,8 +101,12 @@ export interface Hardware {
   length?: number;
   /** Furatkép (a 4. lépésben a CNC-furatokhoz). */
   drilling?: Hole[];
-  /** Kapcsolat a CRM szerelvénytárának tételével. */
-  crmFittingId?: number | null;
+  /** Fiókrendszer / vezetősín katalógusadatai: ebből számoljuk a fiók lapjait. */
+  drawer?: DrawerSystem;
+  /** Pántnál: a pántonként szükséges szerelőtalp (vasalat-azonosító). */
+  plate?: string;
+  /** Felnyíló erőhordozó készlet (AVENTOS): a teljesítményfaktor és a korpuszmagasság tartománya. */
+  lift?: LiftKit;
   note?: string;
   orphan?: boolean;
 }
@@ -83,6 +130,11 @@ export interface Front {
   type: FrontType;
   /** Fiókok száma ('drawers'), illetve tolóajtó szárnyainak száma ('sliding'). */
   count: number;
+  /**
+   * Fiókelők kész magassága alulról felfelé (mm); null = automatikus (a maradék egyenlően oszlik).
+   * Csak fiókoknál használt.
+   */
+  sizes?: (number | null)[];
 }
 
 /**
@@ -101,8 +153,10 @@ export interface Construction {
    * Lábazat: az oldalak a padlóig érnek és közéjük kerül a lábazati lap ('sides'), a korpusz
    * lábakon áll és elöl lábazati takaró van ('separate'), vagy csak lábakon áll takaró nélkül ('legs').
    * Az utóbbi kettőnél a láb magassága levonódik a korpusz magasságából.
+   * 'none': nincs láb és lábazat, a korpusz az oldalaival és a fronttal a padlóra áll
+   * (mint a felső szekrény); a `plinth` értéke ilyenkor nem számít.
    */
-  plinthType: 'sides' | 'separate' | 'legs';
+  plinthType: 'sides' | 'separate' | 'legs' | 'none';
   /** Hátlap: hátulra felszegelve, horonyba tolva, vagy befelé tolva csavarozva. */
   back: 'overlay' | 'groove' | 'inset';
   /** A horony / befelé tolt hátlap távolsága a korpusz hátsó élétől. */
@@ -166,6 +220,11 @@ export interface Zone {
   };
   /** Állítható polcok száma (csak levélzónában). */
   shelves: number;
+  /**
+   * A polcok közötti nettó nyílások alulról felfelé (mm); null = automatikus.
+   * Hossza `shelves + 1`; ha rövidebb vagy hiányzik, a maradék egyenlően oszlik.
+   */
+  shelfPositions?: (number | null)[];
   front: Front;
 }
 
@@ -204,6 +263,31 @@ export interface Cabinet {
   ruleSetId?: string | null;
   parts: CabinetParts;
   root: Zone;
+  /** Egyedi lapalakok (kontúr, kivágások) a lap stabil kulcsa szerint (Panel.key). */
+  shapes?: Record<string, PanelShape>;
+}
+
+/** Kivágás egy lapban (a lap síkjában, mm, a bal-alsó saroktól mérve a középpontig). */
+export interface Cutout {
+  id: string;
+  /** rect = szögletes, rrect = lekerekített sarkú, circle = kör (átmérő = w). */
+  type: 'rect' | 'rrect' | 'circle';
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  /** Saroklekerekítés sugara (rrect). */
+  r: number;
+}
+
+/** Egy lap egyedi alakja: saját körvonal és kivágások. */
+export interface PanelShape {
+  /** A lap síkbeli mérete a szerkesztéskor (U × V); méretváltozáskor a kontúr ehhez arányosan igazodik. */
+  baseU: number;
+  baseV: number;
+  /** Körvonal pontjai (U, V) mm-ben, null = téglalap. */
+  outline: [number, number][] | null;
+  cutouts: Cutout[];
 }
 
 /** Falnyílás / falra tett elem típusa. */
@@ -271,6 +355,14 @@ export interface Room {
   walls?: Wall[];
 }
 
+/** Költségbecslés beállításai a Költség fülhöz. */
+export interface CostSettings {
+  /** Munkadíj az anyagköltség százalékában. */
+  labourPercent: number;
+  /** Kerekítés a végösszegen (Ft, 0 = nincs). */
+  rounding: number;
+}
+
 export interface Project {
   version: 1;
   id: string;
@@ -278,6 +370,8 @@ export interface Project {
   customer?: { id: number; name: string } | null;
   /** A szerveren tárolt példány azonosítója (ha már mentve lett). */
   serverId?: number | null;
+  /** A szerveren utoljára mentett változat ideje (ütközésvédelemhez). */
+  serverUpdatedAt?: string | null;
   room: Room;
   /** Alapértelmezett szerkezeti szabályok az új szekrényekhez. */
   construction?: Construction;
@@ -285,10 +379,15 @@ export interface Project {
   ruleSets?: RuleSet[];
   defaultRuleSetId?: string;
   cabinets: Cabinet[];
+  /** Költségbecslés beállításai (munkadíj, kerekítés). */
+  costSettings?: CostSettings;
   /** A tervben használt anyagok és vasalatok pillanatképe (hogy a terv a könyvtár változása után is megnyitható legyen). */
   library?: { materials: Material[]; hardware: Hardware[] };
   updatedAt: string;
 }
+
+/** Egy lap éle a korpusz koordinátarendszerében (az élzárás szempontjából). */
+export type PanelEdgeSide = 'front' | 'back' | 'left' | 'right' | 'top' | 'bottom';
 
 export type PanelRole =
   | 'side'
@@ -328,10 +427,16 @@ export interface Panel {
   edgesW: number;
   /** Az élzárt élek élzárója. */
   edgeId?: string;
+  /** Mely fizikai élek kaptak élzárást (a szabásjegyzék feliratához). */
+  bandedEdges?: PanelEdgeSide[];
   /** Ajtók: melyik oldalon van a pánt (a 3D nyitáshoz). */
   hinge?: 'left' | 'right' | 'top' | 'slide';
   /** Tolóajtónál: mennyit csúszik nyitáskor (mm, előjeles). */
   slide?: number;
+  /** Stabil kulcs (zóna + szerep + sorszám): ehhez kötődik az egyedi lapalak. */
+  key: string;
+  /** Egyedi alak, ha van. */
+  shape?: PanelShape;
 }
 
 /** Egy zóna kiszámolt helyzete a korpuszon belül. */
@@ -346,4 +451,9 @@ export interface ZoneBox {
   depth: number;
   leaf: boolean;
   level: number;
+  /**
+   * Levélzóna nettó (hasznos) nyílásai alulról felfelé: a fenék/tető és a polcok közötti
+   * szabad magasság, a bútorlapok vastagsága nélkül.
+   */
+  openings?: { y0: number; y1: number }[];
 }

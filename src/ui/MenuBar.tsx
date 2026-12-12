@@ -3,7 +3,9 @@ import { PRESETS } from '../model/presets';
 import { useStore } from '../store';
 import {
   exportCutListCsv,
+  exportDrillListCsv,
   exportHardwareCsv,
+  exportMaterialsCsv,
   newProjectAction,
   openFromFile,
   saveToFile,
@@ -50,7 +52,9 @@ export function MenuBar({ onHelp }: { onHelp: () => void }) {
         { kind: 'sep' },
         { label: 'Kép mentése (PNG)', action: screenshot },
         { label: 'Szabásjegyzék exportálása (CSV)', action: exportCutListCsv },
+        { label: 'Anyagigény (táblák) exportálása (CSV)', action: exportMaterialsCsv },
         { label: 'Vasalatlista exportálása (CSV)', action: exportHardwareCsv },
+        { label: 'Furatlista exportálása (CSV)', action: exportDrillListCsv },
       ],
     },
     {
@@ -59,8 +63,8 @@ export function MenuBar({ onHelp }: { onHelp: () => void }) {
         const s = st.getState();
         const sel = s.selectedCabinetId;
         return [
-          { label: 'Visszavonás', shortcut: 'Ctrl+Z', action: s.undo, disabled: !s.past.length },
-          { label: 'Újra', shortcut: 'Ctrl+Y', action: s.redo, disabled: !s.future.length },
+          { label: `Visszavonás${s.pastLabels.length ? `: ${s.pastLabels[s.pastLabels.length - 1]}` : ''}`, shortcut: 'Ctrl+Z', action: s.undo, disabled: !s.past.length },
+          { label: `Újra${s.futureLabels.length ? `: ${s.futureLabels[0]}` : ''}`, shortcut: 'Ctrl+Y', action: s.redo, disabled: !s.future.length },
           { kind: 'sep' },
           { label: 'Zóna másolása', shortcut: 'Ctrl+C', action: s.copyZone, disabled: !s.selectedZoneId },
           { label: 'Zóna beillesztése', shortcut: 'Ctrl+V', action: s.pasteZone, disabled: !s.selectedZoneId || !s.zoneClipboard },
@@ -99,7 +103,7 @@ export function MenuBar({ onHelp }: { onHelp: () => void }) {
           { label: 'Mágneses illesztés', shortcut: 'G', action: s.toggleMagnet, checked: s.magnet },
           {
             label: 'Falak',
-            action: () => s.commit((p) => ({ ...p, room: { ...p.room, showWalls: !p.room.showWalls } })),
+            action: () => s.commit((p) => ({ ...p, room: { ...p.room, showWalls: !p.room.showWalls } }), 'Falak megjelenítése'),
             checked: s.project.room.showWalls,
           },
           { kind: 'sep' },
@@ -145,7 +149,9 @@ export function MenuBar({ onHelp }: { onHelp: () => void }) {
           { label: 'Szabásjegyzék', action: () => s.setBottomTab('cutlist'), checked: s.bottomTab === 'cutlist' },
           { label: 'Vasalatlista', action: () => s.setBottomTab('hardware'), checked: s.bottomTab === 'hardware' },
           { label: 'Költségbecslés', action: () => s.setBottomTab('cost'), checked: s.bottomTab === 'cost' },
-          { label: 'Listák elrejtése', action: () => s.setBottomTab('none'), disabled: s.bottomTab === 'none' },
+          ...(s.bottomTab === 'none'
+            ? []
+            : [{ label: 'Listák elrejtése', action: () => s.setBottomTab('none'), disabled: false }]),
         ];
       },
     },

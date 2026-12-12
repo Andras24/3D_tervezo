@@ -1,6 +1,7 @@
 import { useMemo, type ReactNode } from 'react';
 import { buildCutList } from '../model/cutlist';
 import { buildHardwareList } from '../model/hardware';
+import { costTotals } from '../model/cutlist';
 import { findZone, zonePath } from '../model/zones';
 import { useStore, type ViewPreset } from '../store';
 import { screenshot } from './actions';
@@ -87,7 +88,6 @@ export function ViewBar() {
           </VBtn>
         </div>
       </div>
-      {s.editorMode === 'cabinet' && <div className="mode-badge">Szekrény szerkesztő</div>}
     </>
   );
 }
@@ -102,9 +102,28 @@ export function StatusBar() {
   const zoneId = useStore((s) => s.selectedZoneId);
   const bottomTab = useStore((s) => s.bottomTab);
   const setTab = useStore((s) => s.setBottomTab);
-  const cut = useMemo(() => buildCutList(project, materials), [project, materials]);
-  const hw = useMemo(() => buildHardwareList(project, materials, hardware), [project, materials, hardware]);
-  const cost = cut.byMaterial.reduce((a, m) => a + m.cost, 0) + cut.byEdge.reduce((a, m) => a + m.cost, 0) + hw.cost;
+  // Szekrény szerkesztőben csak a kijelölt szekrény összesítői a hasznosak.
+  const scopeProject = useMemo(() => {
+    if (mode === 'cabinet' && selId) {
+      const cab = project.cabinets.find((c) => c.id === selId);
+      if (cab) return { ...project, cabinets: [cab] };
+    }
+    return project;
+  }, [mode, selId, project]);
+  const cut = useMemo(() => buildCutList(scopeProject, materials, hardware), [scopeProject, materials, hardware]);
+  const hw = useMemo(() => buildHardwareList(scopeProject, materials, hardware), [scopeProject, materials, hardware]);
+  // Ugyanaz a szám, mint a Költség fülön: anyag + élzáró + vasalat + munkadíj, kerekítve.
+  const cost = costTotals(cut, hw, project.costSettings);
+  const ft = (v: number) => `${Math.round(v).toLocaleString('hu-HU')} Ft`;
+  const costTitle = [
+    `Anyag ${ft(cost.boards + cost.edges)}`,
+    `vasalat ${ft(cost.hardware)}`,
+    cost.labour > 0 ? `munkadíj ${ft(cost.labour)}` : '',
+    (project.costSettings?.rounding ?? 0) > 0 ? `összesen ${ft(cost.total)}, kerekítve` : '',
+  ]
+    .filter(Boolean)
+    .join(' + ')
+    .replace(' + összesen', ' = összesen');
   const area = cut.byMaterial.reduce((a, m) => a + m.area, 0);
   const cab = project.cabinets.find((c) => c.id === selId);
   let sel = 'Nincs kijelölés';
@@ -117,14 +136,18 @@ export function StatusBar() {
   }
   return (
     <footer className="statusbar">
-      <span className="sb-mode">{mode === 'cabinet' ? 'Szekrény szerkesztő' : 'Projekt'}</span>
+      <span className="sb-mode">{mode === 'cabinet' ? 'Szekrény szerkesztő' : mode === 'room' ? 'Helyiség' : 'Projekt'}</span>
       <span>{sel}</span>
       <span className="spacer" />
-      <span>{project.cabinets.length} szekrény</span>
+      <span>{scopeProject.cabinets.length} szekrény</span>
       <span>{cut.panelCount} lap</span>
       <span>{area.toLocaleString('hu-HU', { maximumFractionDigits: 2 })} m²</span>
       <span>{Math.round(cut.edgeMeters * 10) / 10} fm élzáró</span>
-      {cost > 0 && <span className="strong">≈ {Math.round(cost).toLocaleString('hu-HU')} Ft</span>}
+      {cost.rounded > 0 && (
+        <span className="strong" title={costTitle}>
+          ≈ {ft(cost.rounded)}
+        </span>
+      )}
       <button className={`sb-btn ${bottomTab !== 'none' ? 'on' : ''}`} onClick={() => setTab(bottomTab === 'none' ? 'cutlist' : 'none')}>
         <Icon.list /> Listák
       </button>

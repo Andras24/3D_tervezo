@@ -1,6 +1,6 @@
 // A menüből, eszköztárból és gyorsbillentyűkről egyaránt hívott műveletek.
-import { buildCutList, cutListCsv } from '../model/cutlist';
-import { buildHardwareList } from '../model/hardware';
+import { buildCutList, cutListCsv, materialsCsv } from '../model/cutlist';
+import { buildDrillList, buildHardwareList, drillListCsv } from '../model/hardware';
 import { usedLibrary } from '../model/normalize';
 import type { Project } from '../model/types';
 import { splitZone } from '../model/zones';
@@ -55,16 +55,26 @@ export function screenshot() {
 }
 
 export function exportCutListCsv() {
-  const { project, materials } = useStore.getState();
-  download(`${fileName()} - szabasjegyzek.csv`, cutListCsv(buildCutList(project, materials)), 'text/csv;charset=utf-8');
+  const { project, materials, hardware } = useStore.getState();
+  download(`${fileName()} - szabasjegyzek.csv`, cutListCsv(buildCutList(project, materials, hardware)), 'text/csv;charset=utf-8');
 }
 
 export function exportHardwareCsv() {
   const { project, materials, hardware } = useStore.getState();
   const hw = buildHardwareList(project, materials, hardware);
-  const rows = [['Megnevezés', 'Mennyiség', 'Egység', 'Egységár', 'Összesen'], ...hw.totals.map((t) => [t.name, t.qty, t.unit, t.price ?? '', Math.round(t.cost)])];
+  const rows = [['Megnevezés', 'Cikkszám', 'Mennyiség', 'Egység', 'Egységár', 'Összesen'], ...hw.totals.map((t) => [t.name, t.code ?? '', t.qty, t.unit, t.price ?? '', Math.round(t.cost)])];
   const csv = '﻿' + rows.map((r) => r.map((c) => `"${String(c).replace(/"/g, '""')}"`).join(';')).join('\r\n');
   download(`${fileName()} - vasalatlista.csv`, csv, 'text/csv;charset=utf-8');
+}
+
+export function exportDrillListCsv() {
+  const { project, materials, hardware } = useStore.getState();
+  download(`${fileName()} - furatlista.csv`, drillListCsv(buildDrillList(project, materials, hardware)), 'text/csv;charset=utf-8');
+}
+
+export function exportMaterialsCsv() {
+  const { project, materials, hardware } = useStore.getState();
+  download(`${fileName()} - anyagigeny.csv`, materialsCsv(buildCutList(project, materials, hardware)), 'text/csv;charset=utf-8');
 }
 
 export function toggleFullscreen() {
@@ -84,23 +94,36 @@ function target() {
 export function addDividers(dir: 'v' | 'h', parts: number) {
   const t = target();
   if (!t) return;
-  t.st.updateZone(t.cab.id, t.zoneId, (z) => (z.split ? z : splitZone(z, dir, parts)));
+  t.st.updateZone(t.cab.id, t.zoneId, (z) => (z.split ? z : splitZone(z, dir, parts)), 'Zóna felosztása');
 }
 
 export function setFront(type: FrontType, count = 0) {
   const t = target();
   if (!t) return;
-  t.st.updateZone(t.cab.id, t.zoneId, (z) => ({ ...z, front: { type, count: type === 'drawers' ? Math.max(1, count || 3) : type === 'sliding' ? Math.max(2, count || 2) : 0 } }));
+  t.st.updateZone(
+    t.cab.id,
+    t.zoneId,
+    (z) => ({ ...z, front: { type, count: type === 'drawers' ? Math.max(1, count || 3) : type === 'sliding' ? Math.max(2, count || 2) : 0 } }),
+    'Front módosítása',
+  );
 }
 
 export function changeShelves(delta: number) {
   const t = target();
   if (!t) return;
-  t.st.updateZone(t.cab.id, t.zoneId, (z) => (z.split ? z : { ...z, shelves: Math.max(0, Math.min(12, z.shelves + delta)) }));
+  t.st.updateZone(t.cab.id, t.zoneId, (z) => (z.split ? z : { ...z, shelves: Math.max(0, Math.min(12, z.shelves + delta)) }), 'Polcok száma');
 }
 
 export function togglePlinth() {
   const t = target();
   if (!t) return;
-  t.st.updateCabinet(t.cab.id, { plinth: t.cab.plinth > 0 ? 0 : 100 });
+  const none = t.cab.construction.plinthType === 'none';
+  t.st.updateCabinet(
+    t.cab.id,
+    {
+      plinth: none ? (t.cab.plinth > 0 ? t.cab.plinth : 100) : 0,
+      construction: { ...t.cab.construction, plinthType: none ? 'sides' : 'none' },
+    },
+    'Láb / lábazat',
+  );
 }

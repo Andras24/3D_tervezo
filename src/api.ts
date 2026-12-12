@@ -1,4 +1,4 @@
-import type { Hardware, Material, Project } from './model/types';
+import type { Hardware, Material, Project, Room } from './model/types';
 
 // Az API a build mellett, az api/ mappában fut (ugyanazon az aldomainen).
 const BASE = './api/';
@@ -17,6 +17,12 @@ export interface ServerProject {
   customer_name: string | null;
   updated_at: string;
   updated_by: string | null;
+  /** Ki hozta létre (null = régi, gazdátlan terv). */
+  created_by?: number | null;
+  /** Szerkesztheti-e a bejelentkezett felhasználó. */
+  can_edit?: boolean;
+  /** Előnézethez a terv helyiségének adatai. */
+  room?: Partial<Room> | null;
 }
 
 export class ApiError extends Error {
@@ -51,12 +57,18 @@ export const api = {
   login: (email: string, password: string) =>
     call<{ user: ApiUser }>('auth.php?action=login', { method: 'POST', body: JSON.stringify({ email, password }) }),
   logout: () => call<{ ok: true }>('auth.php?action=logout', { method: 'POST', body: '{}' }),
-  list: () => call<{ projects: ServerProject[] }>('projects.php'),
-  get: (id: number) => call<{ project: { id: number; name: string; customer_id: number | null; data: Project } }>(`projects.php?id=${id}`),
-  save: (id: number | null, project: Project) =>
-    call<{ id: number }>(id ? `projects.php?id=${id}` : 'projects.php', {
+  list: (q = '') => call<{ projects: ServerProject[] }>(`projects.php${q ? `?q=${encodeURIComponent(q)}` : ''}`),
+  get: (id: number) =>
+    call<{ project: { id: number; name: string; customer_id: number | null; updated_at: string; can_edit?: boolean; data: Project } }>(`projects.php?id=${id}`),
+  save: (id: number | null, project: Project, expectedUpdatedAt?: string | null) =>
+    call<{ id: number; updated_at?: string }>(id ? `projects.php?id=${id}` : 'projects.php', {
       method: 'POST',
-      body: JSON.stringify({ name: project.name, customer_id: project.customer?.id ?? null, data: project }),
+      body: JSON.stringify({
+        name: project.name,
+        customer_id: project.customer?.id ?? null,
+        data: project,
+        expected_updated_at: expectedUpdatedAt ?? null,
+      }),
     }),
   remove: (id: number) => call<{ ok: true }>(`projects.php?id=${id}`, { method: 'DELETE' }),
   customers: (q: string) => call<{ customers: { id: number; name: string }[] }>(`customers.php?q=${encodeURIComponent(q)}`),
