@@ -70,22 +70,23 @@ function CabinetNode({ cab, expanded }: { cab: Cabinet; expanded: boolean }) {
       </button>
       {expanded && (
         <div className="tree-children">
-          <ZoneNode cab={cab} zone={cab.root} label="Belső tér" depth={1} />
+          <ZoneNode cab={cab} zone={cab.root} label="Belső tér" depth={1} num="" />
         </div>
       )}
     </div>
   );
 }
 
-function ZoneNode({ cab, zone, label, depth }: { cab: Cabinet; zone: Zone; label: string; depth: number }) {
+function ZoneNode({ cab, zone, label, depth, num }: { cab: Cabinet; zone: Zone; label: string; depth: number; num: string }) {
   const [open, setOpen] = useState(true);
   const selected = useStore((s) => s.selectedCabinetId === cab.id && s.selectedZoneId === zone.id);
   const selectZone = useStore((s) => s.selectZone);
   const enter = useStore((s) => s.enterCabinet);
   const mode = useStore((s) => s.editorMode);
   const kids = zone.split?.children ?? [];
-  const partName = (i: number) =>
-    zone.split?.dir === 'v' ? `${i + 1}. rész balról` : `${i + 1}. rész alulról`;
+  // A rész sorszáma a szülő sorszámával együtt: 1., 2., majd 2.1, 2.2 – így két ágon sem ismétlődik.
+  const partNum = (i: number) => (num ? `${num}.${i + 1}` : `${i + 1}`);
+  const partName = (i: number) => `${partNum(i)}. rész ${zone.split?.dir === 'v' ? 'balról' : 'alulról'}`;
   return (
     <div className="tree-node">
       <div className="tree-line" style={{ paddingLeft: depth * 12 }}>
@@ -107,7 +108,7 @@ function ZoneNode({ cab, zone, label, depth }: { cab: Cabinet; zone: Zone; label
         </button>
       </div>
       {open &&
-        kids.map((k, i) => <ZoneNode key={k.id} cab={cab} zone={k} label={partName(i)} depth={depth + 1} />)}
+        kids.map((k, i) => <ZoneNode key={k.id} cab={cab} zone={k} label={partName(i)} depth={depth + 1} num={partNum(i)} />)}
     </div>
   );
 }

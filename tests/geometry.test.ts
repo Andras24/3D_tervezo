@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { DEFAULT_MATERIALS, demoProject, newCabinet, newZone } from '../src/model/defaults';
 import { buildCabinet, childSizes } from '../src/model/geometry';
 import { buildCutList } from '../src/model/cutlist';
-import { splitZone } from '../src/model/zones';
+import { mergeZoneParts, splitZone } from '../src/model/zones';
 
 const M = DEFAULT_MATERIALS;
 
@@ -238,6 +238,46 @@ describe('mágneses illesztés', () => {
     const b = newCabinet({ x: 900, z: 400 });
     const r = snapMove(b, 900, 400, [a, b], null);
     expect([r.x, r.z]).toEqual([900, 400]);
+  });
+});
+
+describe('nettó belmagasság, láb nélküli korpusz, egybevonás', () => {
+  it('a polcok közötti szabad magasság a lapvastagság nélkül', () => {
+    const c = newCabinet();
+    c.root = { ...newZone(), shelves: 2 };
+    const g = buildCabinet(c, M);
+    const z = g.zones[0];
+    expect(z.openings).toHaveLength(3);
+    const op = z.openings!;
+    const clear = op[0].y1 - op[0].y0;
+    expect(clear).toBeCloseTo((z.y1 - z.y0 - 2 * 18) / 3);
+    // A nyílások és a két polc együtt kiadják a teljes belmagasságot.
+    const sum = op.reduce((s, o) => s + (o.y1 - o.y0), 0) + 2 * 18;
+    expect(sum).toBeCloseTo(z.y1 - z.y0);
+  });
+
+  it('láb és lábazat nélkül a korpusz a padlóra áll', () => {
+    const base = newCabinet({ width: 600, height: 720, plinth: 100 });
+    const c = { ...base, construction: { ...base.construction, plinthType: 'none' as const } };
+    const g = buildCabinet(c, M);
+    expect(g.panels.some((p) => p.role === 'plinth')).toBe(false);
+    expect(g.legs).toHaveLength(0);
+    const side = g.panels.find((p) => p.role === 'side')!;
+    expect(side.center[1] - side.size[1] / 2).toBe(0);
+    expect(side.center[1] + side.size[1] / 2).toBe(720);
+  });
+
+  it('két szomszédos rész egybevonva egy rekesz, egy ajtó', () => {
+    const a = { ...newZone(), front: { type: 'door-left' as const, count: 0 } };
+    const b = { ...newZone(), front: { type: 'door-right' as const, count: 0 } };
+    const z = { ...newZone(), split: { dir: 'v' as const, children: [a, b], sizes: [300, 300] } };
+    const m = mergeZoneParts(z, [a.id, b.id], 18);
+    // Minden rész egybeolvadt, ezért a felosztás megszűnik (nincs 1 részes felosztás).
+    expect(m.split).toBeUndefined();
+    expect(m.id).toBe(a.id);
+    expect(m.front.type).toBe('door-left');
+    // Nem szomszédos vagy tovább osztott részek nem vonhatók össze.
+    expect(mergeZoneParts(z, [a.id], 18).split!.children).toHaveLength(2);
   });
 });
 

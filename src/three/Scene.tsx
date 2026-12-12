@@ -1,6 +1,6 @@
 import { ContactShadows, Environment, Lightformer, OrbitControls, OrthographicCamera, PerspectiveCamera } from '@react-three/drei';
 import { Canvas, useThree } from '@react-three/fiber';
-import { useEffect, useMemo } from 'react';
+import { useEffect, useMemo, useRef } from 'react';
 import * as THREE from 'three';
 import type { Project } from '../model/types';
 import { useStore, type ViewPreset } from '../store';
@@ -88,6 +88,11 @@ const PRESET_DIRS: Record<ViewPreset, [number, number, number]> = {
   'iso-left': [-0.75, 0.55, 1],
 };
 
+/** Kézi nagyítás mértéke (a kamera zoom értéke; mindkét vetítésnél van). */
+function orthoZoom(camera: THREE.Camera): number {
+  return (camera as THREE.PerspectiveCamera).zoom ?? 1;
+}
+
 /** A látható szekrények befoglaló doboza (m). */
 function visibleBox(): THREE.Box3 | null {
   const st = useStore.getState();
@@ -135,25 +140,52 @@ function CameraRig() {
     const box = visibleBox();
     if (!box) return;
     const center = box.getCenter(new THREE.Vector3());
-    const diag = box.getSize(new THREE.Vector3()).length();
-    const dir = dirOverride ?? camera.position.clone().sub(controls.target).normalize();
+    const dir = (dirOverride ?? camera.position.clone().sub(controls.target)).normalize();
+    // A doboz kiterjedése a kép síkjában (jobbra, felfelé), 25% rátartással: ennyit kell
+    // mutatni. Nem a testátlóra számolunk, mert az túl messze vinné a kamerát.
+    const right = new THREE.Vector3().crossVectors(new THREE.Vector3(0, 1, 0), dir);
+    if (right.lengthSq() < 1e-6) right.set(1, 0, 0);
+    right.normalize();
+    const up = new THREE.Vector3().crossVectors(dir, right).normalize();
+    let halfW = 0.05;
+    let halfH = 0.05;
+    const corner = new THREE.Vector3();
+    for (const x of [box.min.x, box.max.x])
+      for (const y of [box.min.y, box.max.y])
+        for (const z of [box.min.z, box.max.z]) {
+          corner.set(x, y, z).sub(center);
+          halfW = Math.max(halfW, Math.abs(corner.dot(right)) * 1.25);
+          halfH = Math.max(halfH, Math.abs(corner.dot(up)) * 1.25);
+        }
     if (camera instanceof THREE.OrthographicCamera) {
-      camera.position.copy(center.clone().add(dir.clone().multiplyScalar(diag * 2 + 5)));
-      camera.zoom = Math.max(20, (Math.min(size.width, size.height) / diag) * 0.78);
+      camera.position.copy(center).addScaledVector(dir, Math.max(1, halfW, halfH) * 4);
+      camera.zoom = Math.min(size.width / (2 * halfW), size.height / (2 * halfH));
       camera.updateProjectionMatrix();
     } else {
-      const fov = ((camera as THREE.PerspectiveCamera).fov * Math.PI) / 180;
+      const tan = Math.tan((((camera as THREE.PerspectiveCamera).fov * Math.PI) / 180) / 2);
       const aspect = size.width / Math.max(1, size.height);
-      const fit = diag / 2 / Math.tan(fov / 2) / Math.min(1, aspect);
-      camera.position.copy(center.clone().add(dir.clone().multiplyScalar(Math.max(1, fit * 1.18))));
+      camera.position.copy(center).addScaledVector(dir, Math.max(halfH / tan, halfW / (tan * aspect)));
     }
     controls.target.copy(center);
     controls.update();
+    fitted.current = { pos: camera.position.clone(), zoom: orthoZoom(camera) };
   };
 
+  // Igazítás a gombra (fitTick), és ablakméretezéskor magától is: a szűk ablakban
+  // a terv így nem csúszik ki a képből. Induláskor a kamera alapállása marad.
+  // Ha a felhasználó kézzel állította a kamerát (forgatás, nagyítás), a méretezés
+  // nem állítja vissza: csak az F gomb (vagy más igazítás) igazít újra.
+  const lastSize = useRef('');
+  const fitted = useRef<{ pos: THREE.Vector3; zoom: number } | null>(null);
   useEffect(() => {
-    if (fitTick) apply(null);
-  }, [fitTick, projection, controls]); // eslint-disable-line react-hooks/exhaustive-deps
+    if (!size.width || !size.height) return;
+    const key = `${size.width}x${size.height}`;
+    const previous = lastSize.current;
+    lastSize.current = key;
+    const f = fitted.current;
+    const moved = !!f && (f.pos.distanceTo(camera.position) > 1e-3 || Math.abs(f.zoom - orthoZoom(camera)) > 1e-3);
+    if (fitTick || (previous && previous !== key && !moved)) apply(null);
+  }, [fitTick, projection, controls, size.width, size.height]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
     if (!view.tick) return;

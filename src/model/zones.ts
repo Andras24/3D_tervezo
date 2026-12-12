@@ -1,5 +1,11 @@
 import { newZone } from './defaults';
-import type { SplitDir, Zone } from './types';
+import type { PanelShape, SplitDir, Zone } from './types';
+
+export function collectZoneIds(z: Zone): string[] {
+  const out = [z.id];
+  for (const c of z.split?.children ?? []) out.push(...collectZoneIds(c));
+  return out;
+}
 
 export function findZone(root: Zone, id: string): Zone | null {
   if (root.id === id) return root;
@@ -51,7 +57,7 @@ export function splitZone(z: Zone, dir: SplitDir, n: number): Zone {
   // A tolóajtó a teljes zónát takarja, a felosztás alatta marad.
   const keepFront = z.front.type === 'sliding';
   const children: Zone[] = Array.from({ length: count }, (_, i) => {
-    const c = newZone();
+    const c = { ...newZone(), shelves: z.shelves };
     if (keepFront) return c;
     if (z.front.type === 'door-double' && dir === 'v') {
       c.front = { type: i < count / 2 ? 'door-left' : 'door-right', count: 0 };
@@ -68,6 +74,113 @@ export function splitZone(z: Zone, dir: SplitDir, n: number): Zone {
     front: keepFront ? z.front : { type: 'none', count: 0 },
     split: { dir, children, sizes: children.map(() => null) },
   };
+}
+
+/**
+ * Felosztáskor a szülő zóna egyedi lapalakjai (kontúr, kivágás) átkerülnek az első
+ * gyerekre, hogy ne vesszenek el. A gyerek zóna azonosítója kötelező hozzá.
+ */
+export function transferShapesForSplit(
+  shapes: Record<string, PanelShape> | undefined,
+  zoneId: string,
+  children: Zone[],
+): { shapes: Record<string, PanelShape>; moved: number } {
+  const out: Record<string, PanelShape> = {};
+  if (!shapes) return { shapes: out, moved: 0 };
+  const prefix = `${zoneId}:`;
+  let moved = 0;
+  for (const [key, shape] of Object.entries(shapes)) {
+    if (!key.startsWith(prefix)) {
+      out[key] = shape;
+      continue;
+    }
+    const rest = key.slice(prefix.length);
+    if (children[0]) {
+      out[`${children[0].id}:${rest}`] = shape;
+      moved += 1;
+    }
+  }
+  return { shapes: out, moved };
+}
+
+/** Hány egyedi lapalak kötődik a megadott zónákhoz (egybevonás előtti figyelmeztetéshez). */
+export function transferShapesForMerge(shapes: Record<string, PanelShape> | undefined, mergedIds: string[], targetId: string): { shapes: Record<string, PanelShape>; moved: number } {
+  const out: Record<string, PanelShape> = {};
+  if (!shapes) return { shapes: out, moved: 0 };
+  let moved = 0;
+  for (const [key, shape] of Object.entries(shapes)) {
+    const hit = mergedIds.find((id) => id !== targetId && key.startsWith(`${id}:`));
+    if (hit) {
+      const rest = key.slice(hit.length + 1);
+      const newKey = `${targetId}:${rest}`;
+      if (!(newKey in out)) { out[newKey] = shape; moved += 1; }
+      continue;
+    }
+    out[key] = shape;
+  }
+  return { shapes: out, moved };
+}
+
+export function countShapesForZones(shapes: Record<string, PanelShape> | undefined, zoneIds: string[]): number {
+  if (!shapes) return 0;
+  const prefixes = zoneIds.map((id) => `${id}:`);
+  return Object.keys(shapes).filter((k) => prefixes.some((p) => k.startsWith(p))).length;
+}
+
+/**
+ * Kijelölt, szomszédos részek egybevonása egyetlen rekeszbe: a válaszfal eltűnik, a méretek
+ * összeadódnak (a kivett válaszfal vastagságával), és a rekesz egyetlen frontot – jellemzően
+ * egy ajtót – kap. Csak kész (tovább nem osztott) részek vonhatók össze.
+ */
+export function mergeZoneParts(z: Zone, ids: string[], t: number): Zone {
+  if (!z.split || ids.length < 2) return z;
+  const { children, sizes } = z.split;
+  const idx = ids
+    .map((id) => children.findIndex((c) => c.id === id))
+    .filter((i) => i >= 0)
+    .sort((a, b) => a - b);
+  if (idx.length < 2) return z;
+  // Csak összefüggő szakasz vonható össze.
+  for (let k = 1; k < idx.length; k++) if (idx[k] !== idx[k - 1] + 1) return z;
+  const first = idx[0];
+  const last = idx[idx.length - 1];
+  const group = children.slice(first, last + 1);
+  if (group.some((c) => c.split)) return z;
+  const gs = sizes.slice(first, last + 1);
+  const size = gs.every((s) => s != null)
+    ? gs.reduce<number>((a, b) => a + (b as number), 0) + (group.length - 1) * t
+    : null;
+  const front = group.find((c) => c.front.type !== 'none')?.front ?? group[0].front;
+  const merged: Zone = {
+    ...group[0],
+    shelves: Math.max(...group.map((c) => c.shelves)),
+    front: { ...front },
+    split: undefined,
+  };
+  const nextChildren = [...children.slice(0, first), merged, ...children.slice(last + 1)];
+  const nextSizes = [...sizes.slice(0, first), size, ...sizes.slice(last + 1)];
+  if (nextChildren.length === 1) {
+    // Minden rész egybeolvadt: a felosztás megszűnik, a zóna újra egyetlen rekesz.
+    const leaf = nextChildren[0];
+    return { ...leaf, front: z.front.type === 'sliding' ? { ...z.front } : leaf.front };
+  }
+  return { ...z, split: { ...z.split, children: nextChildren, sizes: nextSizes } };
+}
+
+/**
+ * Rész helycseréje a szomszédjával (delta = -1 balra/lefelé, +1 jobbra/felé).
+ * A rész a méretével együtt mozdul, így a sorrend a beállított méretekkel is követhető.
+ */
+export function moveZonePart(z: Zone, index: number, delta: number): Zone {
+  if (!z.split) return z;
+  const { children, sizes } = z.split;
+  const j = index + delta;
+  if (index < 0 || index >= children.length || j < 0 || j >= children.length) return z;
+  const nextChildren = [...children];
+  const nextSizes = [...sizes];
+  [nextChildren[index], nextChildren[j]] = [nextChildren[j], nextChildren[index]];
+  [nextSizes[index], nextSizes[j]] = [nextSizes[j], nextSizes[index]];
+  return { ...z, split: { ...z.split, children: nextChildren, sizes: nextSizes } };
 }
 
 /** A felosztás megszüntetése: a zóna újra levél lesz. */

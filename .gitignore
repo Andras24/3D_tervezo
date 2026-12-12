@@ -5,3 +5,4 @@ release
 *.log
 .vite
 public/api/config.local.php
+.env

@@ -26,6 +26,21 @@ brew reinstall simdjson node
 Node nélkül is megnézhető a kész változat: `cd dist && python3 -m http.server 8000`,
 majd böngészőben http://localhost:8000 (ilyenkor „Helyi mód”-ban fut).
 
+## camelRun ügynök (szerveroldali)
+
+A `scripts/camelrun.mjs` a camelRun (Claude Managed Agents) kompatibilis API-t használja,
+ezért a hívás a szerveren történik, a böngészőben soha. A kulcs csak környezeti változóban él
+(`CAMELRUN_API_KEY`, lásd `.env.example`), a kódba nem kerül bele.
+
+```bash
+CAMELRUN_API_KEY=cr_live_… npm run camelrun
+# más modell (pl. a kezdő kredithez): CAMELRUN_MODEL=azure/gpt-6-luna npm run camelrun
+```
+
+A szkript felhő-környezetet, ügynököt és munkamenetet hoz létre a `https://run.camelai.com/anthropic`
+végponton, elküld egy üzenetet, megvárja az ügynök válaszát és a hiba nélküli lezárást
+(`session.status_idle`, `end_turn`), majd ugyanabban a munkamenetben egy folytatást is kipróbál.
+
 ## Két külön rendszer: tervező és CRM
 
 A tervezőnek **saját adatbázisa** van, a CRM adatbázisához nem nyúl. A két rendszer

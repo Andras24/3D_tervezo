@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { api, ApiError, type ApiUser, type ServerProject } from '../api';
 import { useStore } from '../store';
 import { usedLibrary } from '../model/normalize';
@@ -12,6 +12,7 @@ export function ServerProjects() {
   const [dialog, setDialog] = useState<'none' | 'login' | 'list'>('none');
   const [saving, setSaving] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
+  const lastSaved = useRef<string>('');
 
   useEffect(() => {
     api
@@ -40,8 +41,9 @@ export function ServerProjects() {
     const p = { ...st.project, library: usedLibrary(st.project, st.materials, st.hardware) };
     setSaving(true);
     try {
-      const r = await api.save(p.serverId ?? null, p);
-      useStore.setState((s) => ({ project: { ...s.project, serverId: r.id } }));
+      const r = await api.save(p.serverId ?? null, p, p.serverUpdatedAt ?? null);
+      lastSaved.current = p.updatedAt;
+      useStore.setState((s) => ({ project: { ...s.project, serverId: r.id, serverUpdatedAt: r.updated_at ?? s.project.serverUpdatedAt } }));
       setToast('Mentve a szerverre');
     } catch (e) {
       setToast(e instanceof ApiError ? e.message : 'Nem sikerült menteni.');
@@ -50,6 +52,25 @@ export function ServerProjects() {
       setSaving(false);
     }
   };
+
+  // Automatikus mentés a szerverre 3 percenként, ha van már mentett példány és változott a terv.
+  useEffect(() => {
+    if (status.kind !== 'user') return;
+    const t = setInterval(async () => {
+      const st = useStore.getState();
+      if (!st.project.serverId || st.project.updatedAt === lastSaved.current) return;
+      const p = { ...st.project, library: usedLibrary(st.project, st.materials, st.hardware) };
+      try {
+        const r = await api.save(p.serverId ?? null, p, p.serverUpdatedAt ?? null);
+        lastSaved.current = p.updatedAt;
+        useStore.setState((s) => ({ project: { ...s.project, serverUpdatedAt: r.updated_at ?? s.project.serverUpdatedAt } }));
+        setToast('Automatikusan mentve a szerverre');
+      } catch {
+        /* a következő körben újra próbáljuk; a kézi mentés hibaüzenetet ad */
+      }
+    }, 180_000);
+    return () => clearInterval(t);
+  }, [status.kind]);
 
   if (status.kind === 'loading') return null;
   if (status.kind === 'offline') {
@@ -163,20 +184,26 @@ function LoginDialog({ onClose, onDone }: { onClose: () => void; onDone: (u: Api
 function ProjectsDialog({ user, onClose, onLogout }: { user: ApiUser; onClose: () => void; onLogout: () => void }) {
   const [items, setItems] = useState<ServerProject[] | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [q, setQ] = useState('');
   const currentId = useStore((s) => s.project.serverId);
-  const load = () =>
+  const load = (query = '') =>
     api
-      .list()
+      .list(query)
       .then((r) => setItems(r.projects))
       .catch((e) => setError(e instanceof ApiError ? e.message : 'Nem sikerült betölteni.'));
   useEffect(() => {
     load();
   }, []);
+  // Keresés gépelés közben (rövid késleltetéssel).
+  useEffect(() => {
+    const t = setTimeout(() => load(q.trim()), 250);
+    return () => clearTimeout(t);
+  }, [q]);
 
   const open = async (id: number) => {
     try {
       const r = await api.get(id);
-      useStore.getState().loadProject({ ...r.project.data, serverId: r.project.id });
+      useStore.getState().loadProject({ ...r.project.data, serverId: r.project.id, serverUpdatedAt: r.project.updated_at });
       onClose();
     } catch (e) {
       setError(e instanceof ApiError ? e.message : 'Nem sikerült megnyitni.');
@@ -191,6 +218,12 @@ function ProjectsDialog({ user, onClose, onLogout }: { user: ApiUser; onClose: (
           Kijelentkezés
         </button>
       </div>
+      <input
+        className="list-search"
+        placeholder="Keresés név vagy ügyfél szerint…"
+        value={q}
+        onChange={(e) => setQ(e.target.value)}
+      />
       {error && <div className="warning">{error}</div>}
       {!items && !error && <p className="muted">Betöltés…</p>}
       {items && items.length === 0 && <p className="muted">Még nincs mentett terv.</p>}
@@ -199,16 +232,25 @@ function ProjectsDialog({ user, onClose, onLogout }: { user: ApiUser; onClose: (
           {items.map((p) => (
             <li key={p.id} className={p.id === currentId ? 'on' : ''}>
               <button className="open" onClick={() => open(p.id)}>
-                <b>{p.name}</b>
-                <span className="muted small">
-                  {p.customer_name ? `${p.customer_name} · ` : ''}
-                  {p.updated_at}
-                  {p.updated_by ? ` · ${p.updated_by}` : ''}
+                <MiniPlan room={p.room} />
+                <span className="pl-text">
+                  <b>{p.name}</b>
+                  <span className="muted small">
+                    {p.customer_name ? `${p.customer_name} · ` : ''}
+                    {p.updated_at}
+                    {p.updated_by ? ` · ${p.updated_by}` : ''}
+                  </span>
+                  {p.room?.width && p.room?.depth ? (
+                    <span className="muted small">
+                      {Math.round(p.room.width)}×{Math.round(p.room.depth)} mm helyiség
+                    </span>
+                  ) : null}
                 </span>
               </button>
               <button
                 className="icon-btn danger"
-                title="Törlés"
+                title={p.can_edit === false ? 'Ezt a tervet más hozta létre, ezért nem törölheted' : 'Törlés'}
+                disabled={p.can_edit === false}
                 onClick={async () => {
                   if (!confirm(`Törlöd a(z) „${p.name}” tervet?`)) return;
                   await api.remove(p.id).catch(() => undefined);
@@ -223,6 +265,26 @@ function ProjectsDialog({ user, onClose, onLogout }: { user: ApiUser; onClose: (
         </ul>
       )}
     </Modal>
+  );
+}
+
+/** Kis alaprajz-előnézet a tervlistához (a mentett helyiség falaiból). */
+function MiniPlan({ room }: { room?: Partial<import('../model/types').Room> | null }) {
+  const walls = room?.walls ?? [];
+  if (!walls.length) return <span className="mini-plan empty" aria-hidden />;
+  const xs = walls.flatMap((w) => [w.x1, w.x2]);
+  const zs = walls.flatMap((w) => [w.z1, w.z2]);
+  const x0 = Math.min(...xs);
+  const z0 = Math.min(...zs);
+  const W = Math.max(1, Math.max(...xs) - x0);
+  const D = Math.max(1, Math.max(...zs) - z0);
+  const pad = Math.max(W, D) * 0.08;
+  return (
+    <svg className="mini-plan" viewBox={`${x0 - pad} ${z0 - pad} ${W + pad * 2} ${D + pad * 2}`} aria-hidden>
+      {walls.map((w) => (
+        <line key={w.id} x1={w.x1} y1={w.z1} x2={w.x2} y2={w.z2} stroke="#6b6259" strokeWidth={Math.max(W, D) * 0.04} />
+      ))}
+    </svg>
   );
 }
 
@@ -255,7 +317,7 @@ function CustomerPicker() {
               <li>
                 <button
                   onClick={() => {
-                    commit((p) => ({ ...p, customer: null }));
+                    commit((p) => ({ ...p, customer: null }), 'Ügyfél törlése');
                     setOpen(false);
                   }}
                 >
@@ -267,7 +329,7 @@ function CustomerPicker() {
               <li key={c.id}>
                 <button
                   onClick={() => {
-                    commit((p) => ({ ...p, customer: c }));
+                    commit((p) => ({ ...p, customer: c }), 'Ügyfél kiválasztása');
                     setOpen(false);
                   }}
                 >

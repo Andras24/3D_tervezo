@@ -1,10 +1,11 @@
 import { Edges } from '@react-three/drei';
 import { useFrame, type ThreeEvent } from '@react-three/fiber';
-import { useEffect, useMemo, useRef } from 'react';
+import { useMemo, useRef } from 'react';
 import * as THREE from 'three';
 import type { Room, Wall, WallOpening } from '../model/types';
-import { clippedGrid, cornerFillers, openingTopPath, wallHeight, wallInward, wallLength, wallLoops, wallOutline, wallsBox } from '../model/walls';
+import { cornerFillers, openingTopPath, wallHeight, wallInward, wallLength, wallLoops, wallOutline, wallsBox } from '../model/walls';
 import { useStore } from '../store';
+import { footprint } from '../model/snap';
 
 const MM = 0.001;
 const ACCENT = '#ea580c';
@@ -24,21 +25,21 @@ export function RoomView({ room, render }: { room: Room; render: boolean }) {
   const box = wallsBox(walls) ?? { x0: 0, z0: 0, x1: room.width, z1: room.depth };
   const fillers = useMemo(() => cornerFillers(walls), [walls]);
 
-  const floorKey = loops.map((l) => l.pts.map((p) => `${p.x},${p.z}`).join(';')).join('|');
-  const floorPolys = useMemo(
-    () =>
-      loops.length
-        ? loops.map((l) => l.pts)
-        : [[{ x: box.x0, z: box.z0 }, { x: box.x1, z: box.z0 }, { x: box.x1, z: box.z1 }, { x: box.x0, z: box.z1 }]],
-    [floorKey, box.x0, box.x1, box.z0, box.z1], // eslint-disable-line react-hooks/exhaustive-deps
-  );
-
   const floorGeo = useMemo(() => {
-    const shapes = floorPolys.map((pts) => new THREE.Shape(pts.map((p) => new THREE.Vector2(p.x * MM, -p.z * MM))));
+    const shapes = loops.length
+      ? loops.map((l) => new THREE.Shape(l.pts.map((p) => new THREE.Vector2(p.x * MM, -p.z * MM))))
+      : [
+          new THREE.Shape([
+            new THREE.Vector2(box.x0 * MM, -box.z0 * MM),
+            new THREE.Vector2(box.x1 * MM, -box.z0 * MM),
+            new THREE.Vector2(box.x1 * MM, -box.z1 * MM),
+            new THREE.Vector2(box.x0 * MM, -box.z1 * MM),
+          ]),
+        ];
     const g = new THREE.ShapeGeometry(shapes);
     g.rotateX(-Math.PI / 2);
     return g;
-  }, [floorPolys]);
+  }, [loops.map((l) => l.pts.map((p) => `${p.x},${p.z}`).join(';')).join('|'), box.x0, box.x1, box.z0, box.z1]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const w = (box.x1 - box.x0) * MM;
   const d = (box.z1 - box.z0) * MM;
@@ -48,8 +49,7 @@ export function RoomView({ room, render }: { room: Room; render: boolean }) {
       <mesh geometry={floorGeo} receiveShadow>
         <meshStandardMaterial color={room.floor} roughness={0.85} />
       </mesh>
-      {!render && !roomMode && <FloorGrid polys={floorPolys} />}
-      {!render && roomMode && (
+      {!render && (
         <gridHelper
           args={[Math.max(w, d) + 2, Math.round(Math.max(w, d) + 2) * 10, '#b3aa9c', '#d6cfc4']}
           position={[(box.x0 * MM + box.x1 * MM) / 2, -0.002, (box.z0 * MM + box.z1 * MM) / 2]}
@@ -65,55 +65,93 @@ export function RoomView({ room, render }: { room: Room; render: boolean }) {
   );
 }
 
-/**
- * Padlórács csak a helyiségen belül (falszerkesztésen kívül): 10 cm-es vonalak, méterenként
- * erősebb vonallal, a padló körvonalára vágva.
- */
-function FloorGrid({ polys }: { polys: { x: number; z: number }[][] }) {
-  const [minor, major] = useMemo(() => {
-    const lines = clippedGrid(polys, 100, 10);
-    const geo = (sel: boolean) => {
-      const arr: number[] = [];
-      for (const l of lines) if (l.major === sel) arr.push(l.a.x * MM, 0, l.a.z * MM, l.b.x * MM, 0, l.b.z * MM);
-      const g = new THREE.BufferGeometry();
-      g.setAttribute('position', new THREE.Float32BufferAttribute(arr, 3));
-      return g;
-    };
-    return [geo(false), geo(true)];
-  }, [polys]);
-  useEffect(() => () => { minor.dispose(); major.dispose(); }, [minor, major]);
-  return (
-    <group position={[0, 0.0015, 0]}>
-      <lineSegments geometry={minor}>
-        <lineBasicMaterial color="#d6cfc4" />
-      </lineSegments>
-      <lineSegments geometry={major}>
-        <lineBasicMaterial color="#b3aa9c" />
-      </lineSegments>
-    </group>
-  );
+const NO_RAYCAST = () => {};
+const tmpBox = new THREE.Box3();
+const tmpRay = new THREE.Ray();
+const tmpHit = new THREE.Vector3();
+const tmpP = new THREE.Vector3();
+const tmpInv = new THREE.Matrix4();
+
+/** A szekrények mintapontjai (m): közép és a négy alaprajzi sarok fél magasságban, plusz a teteje. */
+let ptsCache: { cabs: unknown; pts: THREE.Vector3[] } | null = null;
+function cabinetPoints(): THREE.Vector3[] {
+  const cabs = useStore.getState().project.cabinets;
+  if (ptsCache?.cabs === cabs) return ptsCache.pts;
+  const pts: THREE.Vector3[] = [];
+  ptsCache = { cabs, pts };
+  for (const c of cabs) {
+    const f = footprint(c);
+    const y0 = c.y ?? 0;
+    const ym = (y0 + c.height / 2) * MM;
+    const yt = (y0 + c.height - 20) * MM;
+    const xs = [c.x + f.x0 + 20, c.x + f.x1 - 20];
+    const zs = [c.z + f.z0 + 20, c.z + f.z1 - 20];
+    const cx = (xs[0] + xs[1]) / 2;
+    const cz = (zs[0] + zs[1]) / 2;
+    pts.push(new THREE.Vector3(cx * MM, ym, cz * MM), new THREE.Vector3(cx * MM, yt, cz * MM));
+    for (const x of xs) for (const z of zs) pts.push(new THREE.Vector3(x * MM, ym, z * MM), new THREE.Vector3(x * MM, yt, z * MM));
+  }
+  return pts;
 }
 
-/** Átlátszóvá teszi a csoport anyagait, ha a kamera a fal külső oldalán van. */
-function useCutaway(ref: React.RefObject<THREE.Group | null>, mid: THREE.Vector3, inward: THREE.Vector3) {
+/**
+ * A fal elrejtése, ha a kamera a fal külső oldalán van, vagy ha a fal a kamera és
+ * bármelyik szekrény közé esik: a falak sosem takarják a szekrényeket (szerkesztésben
+ * és látványtervben sem). A helyiség szerkesztőben a kijelölt fal ilyenkor halványan látszik.
+ */
+function useCutaway(ref: React.RefObject<THREE.Group | null>, mid: THREE.Vector3, inward: THREE.Vector3, ghostIfHidden = false) {
   useFrame(({ camera }) => {
     const g = ref.current;
     if (!g) return;
     const toCam = camera.position.clone().sub(mid);
-    // Felülnézetben (közel függőleges kamera) minden fal látszik.
+    // Felülnézetben (közel függőleges kamera) a falak nem takarnak.
     const flat = Math.hypot(toCam.x, toCam.z);
-    const outside = flat > 0.25 * Math.abs(toCam.y) && toCam.dot(inward) < -0.05;
+    let hide = flat > 0.25 * Math.abs(toCam.y) && toCam.dot(inward) < -0.02;
+    if (!hide && flat > 0.25 * Math.abs(toCam.y)) {
+      // Minden elem saját (elforgatott) befoglaló dobozával: a sugár a háló saját koordinátáiban.
+      g.updateWorldMatrix(true, true);
+      const meshes: THREE.Mesh[] = [];
+      g.traverse((o) => {
+        const m = o as THREE.Mesh;
+        if (m.isMesh && m.geometry) meshes.push(m);
+      });
+      const pts = cabinetPoints();
+      outer: for (const mesh of meshes) {
+        if (!mesh.geometry.boundingBox) mesh.geometry.computeBoundingBox();
+        tmpBox.copy(mesh.geometry.boundingBox!);
+        tmpInv.copy(mesh.matrixWorld).invert();
+        for (const p of pts) {
+          tmpP.copy(p).sub(camera.position);
+          const dist = tmpP.length();
+          tmpRay.set(camera.position, tmpP.normalize()).applyMatrix4(tmpInv);
+          if (tmpRay.intersectBox(tmpBox, tmpHit)) {
+            tmpHit.applyMatrix4(mesh.matrixWorld);
+            if (tmpHit.distanceTo(camera.position) < dist - 0.03) {
+              hide = true;
+              break outer;
+            }
+          }
+        }
+      }
+    }
+    const ghost = hide && ghostIfHidden;
+    const state = ghost ? 'ghost' : hide ? 'hide' : 'show';
+    if (g.userData.cut === state) return;
+    g.userData.cut = state;
+    g.visible = state !== 'hide';
     g.traverse((o) => {
-      const m = (o as THREE.Mesh).material as THREE.MeshStandardMaterial | undefined;
-      if (!m || Array.isArray(m) || m.userData.faded === outside) return;
-      m.userData.faded = outside;
+      const mesh = o as THREE.Mesh;
+      if (!mesh.userData.raycast0) mesh.userData.raycast0 = mesh.raycast;
+      mesh.raycast = state === 'hide' ? NO_RAYCAST : mesh.userData.raycast0;
+      const m = mesh.material as THREE.MeshStandardMaterial | undefined;
+      if (!m || Array.isArray(m)) return;
       const base = (m.userData.baseOpacity as number | undefined) ?? m.opacity;
       m.userData.baseOpacity = base;
-      m.transparent = outside || base < 1;
-      m.opacity = outside ? Math.min(base, 0.12) : base;
-      m.depthWrite = !outside && base >= 1;
+      m.transparent = ghost || base < 1;
+      m.opacity = ghost ? Math.min(base, 0.15) : base;
+      m.depthWrite = !ghost && base >= 1;
       m.needsUpdate = true;
-      o.castShadow = !outside;
+      o.castShadow = state === 'show';
     });
   });
 }
@@ -127,7 +165,7 @@ function WallMesh({ wall, room, selected, selOpening, roomMode }: { wall: Wall; 
   const angle = -Math.atan2(wall.z2 - wall.z1, wall.x2 - wall.x1);
   const mid = useMemo(() => new THREE.Vector3(((wall.x1 + wall.x2) / 2) * MM, (H / 2) * MM, ((wall.z1 + wall.z2) / 2) * MM), [wall.x1, wall.x2, wall.z1, wall.z2, H]);
   const inward = useMemo(() => new THREE.Vector3(n.x, 0, n.z), [n.x, n.z]);
-  useCutaway(ref, mid, inward);
+  useCutaway(ref, mid, inward, selected);
 
   const geo = useMemo(() => {
     const { outer, holes } = wallOutline(wall, room);
@@ -183,6 +221,11 @@ function OpeningMesh({ o, wall, room, H, L, selected, roomMode }: { o: WallOpeni
   const edge = selected ? ACCENT : undefined;
   void room;
 
+  if (o.type === 'header') {
+    const dep = Math.max(1, o.depth ?? 0);
+    const bottom = Math.min(o.bottom, H - 1);
+    return <Box x0={a} x1={b} y0={bottom} y1={H} z0={0} z1={dep} color={o.color ?? wall.color ?? room.wall} onClick={onClick} edges={edge} />;
+  }
   const top = Math.min(o.bottom + o.height, H - 1);
   if (o.type === 'window') {
     const fc = o.color ?? '#ffffff';
@@ -220,8 +263,7 @@ function OpeningMesh({ o, wall, room, H, L, selected, roomMode }: { o: WallOpeni
       </group>
     );
   }
-  // Boltív és felső elem: a fal nyílása elég (a felső elem a nyílás fölötti falsáv),
-  // kijelöléskor körvonal.
+  // Boltív: a fal nyílása elég, kijelöléskor körvonal.
   if (selected) {
     const pts = openingTopPath(o, top, true);
     const line = [new THREE.Vector3(a * MM, 0, 0), ...pts.map((p) => new THREE.Vector3(p.x * MM, p.z * MM, 0)), new THREE.Vector3(b * MM, 0, 0)];

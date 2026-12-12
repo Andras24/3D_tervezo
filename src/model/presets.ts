@@ -1,4 +1,4 @@
-import { newZone } from './defaults';
+import { cloneConstruction, newZone } from './defaults';
 import type { Cabinet, Zone } from './types';
 
 export interface Preset {
@@ -48,6 +48,7 @@ export const PRESETS: Preset[] = [
       y: 1450,
       depth: 320,
       plinth: 0,
+      construction: { ...cloneConstruction(), plinthType: 'none' },
       root: leaf({ shelves: 2, front: { type: 'door-left', count: 0 } }),
     }),
   },

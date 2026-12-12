@@ -46,9 +46,11 @@ function explain(part: RulePart, c: Construction): string {
       return [
         c.topType === 'rails' ? 'Tető helyett két merevítőléc (munkalap alá).' : c.topJoint === 'over' ? 'A tető az oldalakon fekszik, végigfut.' : 'A tető az oldalak között van, az oldalak futnak végig.',
         c.bottomJoint === 'under' ? 'Az oldalak a fenékre állnak.' : 'A fenék az oldalak között van.',
-        c.plinthType === 'legs'
-          ? 'A korpusz lábakon áll, lábazati takaró nincs; az oldalak csak a láb magasságáig érnek le.'
-          : c.plinthType === 'separate'
+        c.plinthType === 'none'
+          ? 'Nincs láb és lábazat: az oldalak és a front a padlóig érnek, a korpusz közvetlenül a padlón áll.'
+          : c.plinthType === 'legs'
+            ? 'A korpusz lábakon áll, lábazati takaró nincs; az oldalak csak a láb magasságáig érnek le.'
+            : c.plinthType === 'separate'
             ? 'A korpusz lábakon áll, elöl lábazati takaró.'
             : 'Az oldalak a padlóig érnek, közöttük a lábazati lap.',
       ].join(' ');
@@ -134,12 +136,13 @@ export function ConstructionEditor({ value, onChange, only, onFocusPart }: { val
             onChange={(bottomJoint) => set({ bottomJoint })}
           />
           <span className="field-label">Lábazat</span>
-          <div className="choice-cards">
+          <div className="choice-cards plinth">
             {(
               [
                 ['sides', 'Padlóig érő oldalak', 'közöttük lábazati lap'],
                 ['separate', 'Lábak + takaró', 'elöl lábazati takaró'],
                 ['legs', 'Csak lábak', 'takaró nélkül'],
+                ['none', 'Láb nélkül', 'korpusz a padlón'],
               ] as const
             ).map(([v, l, h]) => (
               <button key={v} className={value.plinthType === v ? 'on' : ''} onClick={() => set({ plinthType: v })}>
@@ -149,9 +152,11 @@ export function ConstructionEditor({ value, onChange, only, onFocusPart }: { val
               </button>
             ))}
           </div>
-          {value.plinthType !== 'sides' && (
+          {value.plinthType === 'none' ? (
+            <p className="muted small">Nincs láb és lábazat: az oldalak és a front a padlóig érnek, mint egy felső szekrénynél. A lábazat magassága ilyenkor nem számít.</p>
+          ) : value.plinthType !== 'sides' ? (
             <p className="muted small">A láb (lábazat) magassága levonódik a korpusz magasságából: a teljes magasság marad, az oldalak csak a láb tetejéig érnek le.</p>
-          )}
+          ) : null}
         </Group>
       )}
 
@@ -270,10 +275,11 @@ export function ConstructionEditor({ value, onChange, only, onFocusPart }: { val
 
 function PlinthIcon({ kind }: { kind: Construction['plinthType'] }) {
   // Szemből: korpusz, oldalak és a lábazat/lábak.
-  const sideY1 = kind === 'sides' ? 31 : 24;
+  const sideY1 = kind === 'sides' || kind === 'none' ? 31 : 24;
   return (
     <svg width="54" height="34" viewBox="0 0 54 34">
       <rect x="8" y="3" width="38" height="21" fill="currentColor" opacity="0.12" />
+      {kind === 'none' && <rect x="12" y="3" width="30" height="28" fill="currentColor" opacity="0.2" />}
       <rect x="8" y="3" width="4" height={sideY1 - 3} fill="currentColor" opacity="0.4" />
       <rect x="42" y="3" width="4" height={sideY1 - 3} fill="currentColor" opacity="0.4" />
       {kind === 'sides' && <rect x="12" y="25" width="30" height="6" fill="#e0782f" />}

@@ -261,7 +261,7 @@ export function FloorPlan() {
     const far = Math.hypot(e.clientX - drag.sx, e.clientY - drag.sy) > 3;
     if (!drag.moved && !far) return;
     if (!drag.moved) {
-      st.beginLive();
+      st.beginLive(drag.kind === 'vertex' ? 'Sarokpont mozgatása' : drag.kind === 'wall' ? 'Fal mozgatása' : 'Nyílás mozgatása');
       setDrag({ ...drag, moved: true });
     }
     if (drag.kind === 'vertex') {

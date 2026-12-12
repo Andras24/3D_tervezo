@@ -56,7 +56,7 @@ function RoomProps({ room }: { room: Room }) {
   const setWalls = useStore((s) => s.setWalls);
   const selectWall = useStore((s) => s.selectWall);
   const setTool = useStore((s) => s.setRoomTool);
-  const setRoom = (patch: Partial<Room>) => commit((p) => ({ ...p, room: { ...p.room, ...patch } }));
+  const setRoom = (patch: Partial<Room>) => commit((p) => ({ ...p, room: { ...p.room, ...patch } }), 'Helyiség beállítása');
   const walls = room.walls ?? [];
   const b = wallsBox(walls);
   const W = b ? Math.round(b.x1 - Math.min(0, b.x0)) : room.width;
@@ -71,8 +71,8 @@ function RoomProps({ room }: { room: Room }) {
     <>
       <Section title="Helyiség">
         <div className="grid3">
-          <NumberField label="Szélesség" value={W} min={500} max={30000} onChange={(v) => commit((p) => ({ ...p, room: resizeRoom(p.room, v!, D) }))} />
-          <NumberField label="Mélység" value={D} min={500} max={30000} onChange={(v) => commit((p) => ({ ...p, room: resizeRoom(p.room, W, v!) }))} />
+          <NumberField label="Szélesség" value={W} min={500} max={30000} onChange={(v) => commit((p) => ({ ...p, room: resizeRoom(p.room, v!, D) }), 'Helyiség mérete')} />
+          <NumberField label="Mélység" value={D} min={500} max={30000} onChange={(v) => commit((p) => ({ ...p, room: resizeRoom(p.room, W, v!) }), 'Helyiség mérete')} />
           <NumberField label="Belmagasság" value={room.height} min={1500} max={6000} onChange={(v) => setRoom({ height: v! })} />
         </div>
         <p className="muted small">
@@ -572,7 +572,7 @@ function WallElevation({ wall, room, selectedId }: { wall: Wall; room: Room; sel
     const st = useStore.getState();
     if (!drag.moved) {
       if (Math.hypot(e.clientX - drag.sx, e.clientY - drag.sy) < 3) return;
-      st.beginLive();
+      st.beginLive('Nyílás mozgatása');
       setDrag({ ...drag, moved: true });
     }
     const k = scale();

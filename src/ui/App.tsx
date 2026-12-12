@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { useStore } from '../store';
+import { restoreLocalBackup, useStore } from '../store';
 import { Scene } from '../three/Scene';
 import { importProjectFile, openFromFile, registerFileInput, saveToFile, toggleFullscreen } from './actions';
 import { ConstructionDialog } from './Construction';
@@ -9,6 +9,7 @@ import { Inspector } from './Inspector';
 import { LibraryDialog } from './Library';
 import { MenuBar } from './MenuBar';
 import { NewCabinetDialog } from './NewCabinet';
+import { ShapeEditor } from './ShapeEditor';
 import { ViewDocks } from './ViewDocks';
 import { ProjectTree } from './ProjectTree';
 import { Ribbon } from './Ribbon';
@@ -42,15 +43,19 @@ export function App() {
           <ViewDocks />
         </div>
         <div className="center">
-          {mode === 'room' ? (
-            <div className={`room-split layout-${roomLayout}`}>
-              {roomLayout !== '3d' && <FloorPlan />}
-              {roomLayout !== 'plan' && (
-                <main className="viewport">
-                  <Scene />
-                  <ViewBar />
-                </main>
-              )}
+          {/*
+            A fő 3D nézet mindig ugyanazon a helyen van a fában: így helyiség és projekt mód
+            között váltva nem jön létre újra a WebGL környezet (ez okozta a „Context Lost”
+            üzeneteket és a lassulást). Helyiség módban csak elrejtjük, ha az alaprajz tölti ki
+            a teret.
+          */}
+          <div className={`center-stage ${mode === 'room' ? `room-split layout-${roomLayout}` : ''}`}>
+            {mode === 'room' && roomLayout !== '3d' && <FloorPlan />}
+            <main className="viewport" style={mode === 'room' && roomLayout === 'plan' ? { display: 'none' } : undefined}>
+              <Scene />
+              <ViewBar />
+            </main>
+            {mode === 'room' && (
               <div className="layout-switch">
                 {(
                   [
@@ -64,21 +69,18 @@ export function App() {
                   </button>
                 ))}
               </div>
-            </div>
-          ) : (
-            <main className="viewport">
-              <Scene />
-              <ViewBar />
-            </main>
-          )}
+            )}
+          </div>
           {bottomTab !== 'none' && <CutList />}
         </div>
         {docks.inspector && <Inspector />}
       </div>
       <StatusBar />
+      <StorageBanner />
       <LibraryDialog />
       {newCabinetOpen && <NewCabinetDialog onClose={() => setNewCabinetOpen(false)} />}
       {constructionOpen && <ConstructionDialog onClose={() => setConstructionOpen(false)} />}
+      <ShapeEditor />
       {help && <HelpDialog onClose={() => setHelp(false)} />}
       <input
         ref={registerFileInput}
@@ -101,6 +103,7 @@ function useShortcuts(onHelp: () => void) {
       const tag = (e.target as HTMLElement)?.tagName;
       if (tag === 'INPUT' || tag === 'SELECT' || tag === 'TEXTAREA') return;
       const s = useStore.getState();
+      if (s.shapeEditor) return; // a lapalak-szerkesztő saját billentyűket kezel
       const mod = e.metaKey || e.ctrlKey;
       const k = e.key.toLowerCase();
       if (mod) {
@@ -163,7 +166,8 @@ function useShortcuts(onHelp: () => void) {
         s.removeCabinet(s.selectedCabinetId);
       } else if (e.key === 'Escape') {
         const cab = s.project.cabinets.find((c) => c.id === s.selectedCabinetId);
-        if (s.editorMode === 'cabinet') {
+        if (s.placeTool) s.setPlaceTool(null);
+        else if (s.editorMode === 'cabinet') {
           // Előbb a zónafában lépünk feljebb, a belső térről pedig vissza a projekthez.
           if (cab && s.selectedZoneId && s.selectedZoneId !== cab.root.id) s.selectParentZone();
           else s.exitCabinet();
@@ -183,6 +187,8 @@ function TopBar({ onHelp }: { onHelp: () => void }) {
   const redo = useStore((s) => s.redo);
   const canUndo = useStore((s) => s.past.length > 0);
   const canRedo = useStore((s) => s.future.length > 0);
+  const undoLabel = useStore((s) => s.pastLabels[s.pastLabels.length - 1]);
+  const redoLabel = useStore((s) => s.futureLabels[0]);
   const setLibraryOpen = useStore((s) => s.setLibraryOpen);
 
   return (
@@ -194,10 +200,10 @@ function TopBar({ onHelp }: { onHelp: () => void }) {
       </div>
       <MenuBar onHelp={onHelp} />
       <div className="tb-group">
-        <button className="icon-btn" onClick={undo} disabled={!canUndo} title="Visszavonás (Ctrl+Z)">
+        <button className="icon-btn" onClick={undo} disabled={!canUndo} title={`Visszavonás${undoLabel ? `: ${undoLabel}` : ''} (Ctrl+Z)`}>
           <Icon.undo />
         </button>
-        <button className="icon-btn" onClick={redo} disabled={!canRedo} title="Újra (Ctrl+Y)">
+        <button className="icon-btn" onClick={redo} disabled={!canRedo} title={`Újra${redoLabel ? `: ${redoLabel}` : ''} (Ctrl+Y)`}>
           <Icon.redo />
         </button>
       </div>
@@ -210,6 +216,29 @@ function TopBar({ onHelp }: { onHelp: () => void }) {
       </button>
       <ServerProjects />
     </header>
+  );
+}
+
+/** Ha a böngésző tárolója betelt, itt látszik: fájlba mentés vagy az utolsó jó állapot. */
+function StorageBanner() {
+  const error = useStore((s) => s.storageError);
+  if (!error) return null;
+  return (
+    <div className="storage-banner" role="alert">
+      <span>{error}</span>
+      <button className="btn" onClick={saveToFile}>
+        <Icon.download /> Mentés fájlba
+      </button>
+      <button
+        className="btn ghost"
+        title="A legutóbbi sikeres böngészős mentés visszaállítása"
+        onClick={() => {
+          if (confirm('Visszaállítod az utolsó jó böngészős mentést? A mostani nem mentett módosítások elvesznek.')) restoreLocalBackup();
+        }}
+      >
+        Utolsó jó állapot
+      </button>
+    </div>
   );
 }
 
@@ -228,6 +257,7 @@ function HelpDialog({ onClose }: { onClose: () => void }) {
     ['F', 'Igazítás a képernyőre'],
     ['T', 'Ajtók és fiókok nyitása'],
     ['M', 'Méretek be/ki'],
+    ['Vasalatok megjelenítése', 'Pántok, polctartók, sínek és fúrási pontok a 3D nézetben'],
     ['E', 'Robbantott nézet'],
     ['R', 'Kijelölt szekrény forgatása 90°-kal'],
     ['Ctrl+C / Ctrl+V', 'Zóna másolása / beillesztése'],

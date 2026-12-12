@@ -2,6 +2,34 @@
 const P = { width: 18, height: 18, viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor', strokeWidth: 1.8, strokeLinecap: 'round', strokeLinejoin: 'round' } as const;
 
 export const Icon = {
+  drawShelf: () => (
+    <svg {...P}>
+      <rect x="3" y="3" width="18" height="18" rx="1" />
+      <path d="M3 13h13" strokeWidth="2.6" />
+      <path d="m17 16 3-3-3-3" />
+    </svg>
+  ),
+  drawDivider: () => (
+    <svg {...P}>
+      <rect x="3" y="3" width="18" height="18" rx="1" />
+      <path d="M11 21V8" strokeWidth="2.6" />
+      <path d="m8 7 3-3 3 3" />
+    </svg>
+  ),
+  shapeEdit: () => (
+    <svg {...P}>
+      <path d="M4 20V4h10l6 6v10z" />
+      <circle cx="11" cy="13" r="3" />
+      <circle cx="14" cy="4" r="1.3" fill="currentColor" />
+      <circle cx="20" cy="10" r="1.3" fill="currentColor" />
+    </svg>
+  ),
+  hinge: () => (
+    <svg {...P}>
+      <circle cx="8" cy="12" r="4" />
+      <path d="M12 12h6M18 8v8" />
+    </svg>
+  ),
   cursor: () => (
     <svg {...P}>
       <path d="m5 3 14 7-6 2-2 6z" />
@@ -153,6 +181,13 @@ export const Icon = {
       <path d="M14 3v4h4" />
     </svg>
   ),
+  merge: () => (
+    <svg {...P}>
+      <rect x="3" y="4" width="7.5" height="16" rx="1" strokeDasharray="2 1.6" />
+      <rect x="13.5" y="4" width="7.5" height="16" rx="1" strokeDasharray="2 1.6" />
+      <path d="M7 12h10M14 9l3 3-3 3" />
+    </svg>
+  ),
   splitV: () => (
     <svg {...P}>
       <rect x="4" y="4" width="16" height="16" rx="1.5" />
@@ -257,6 +292,18 @@ export const Icon = {
     <svg {...P}>
       <rect x="4" y="3" width="16" height="14" rx="1" />
       <path d="M6 17v4h12v-4" />
+    </svg>
+  ),
+  sheets: () => (
+    <svg {...P}>
+      <path d="M4 7.5 12 3l8 4.5-8 4.5z" />
+      <path d="m4 12 8 4.5 8-4.5M4 16.5 12 21l8-4.5" />
+    </svg>
+  ),
+  move: () => (
+    <svg {...P}>
+      <path d="M12 3v18M3 12h18" />
+      <path d="m9 6 3-3 3 3M9 18l3 3 3-3M6 9l-3 3 3 3M18 9l3 3-3 3" />
     </svg>
   ),
   paste: () => (

@@ -44,11 +44,19 @@ function Tool({
   title?: string;
   big?: boolean;
 }) {
-  return (
-    <button className={`rb-tool ${big ? 'big' : ''} ${on ? 'on' : ''}`} onClick={onClick} disabled={disabled} title={title ?? label}>
+  const btn = (
+    <button className={`rb-tool ${big ? 'big' : ''} ${on ? 'on' : ''}`} onClick={onClick} disabled={disabled} title={disabled ? undefined : title ?? label}>
       {icon}
       <span>{label}</span>
     </button>
+  );
+  // A letiltott gomb nem kap egeret, ezért a magyarázat a körülvevő elemen látszik.
+  return disabled ? (
+    <span className="rb-tip" title={title ?? label}>
+      {btn}
+    </span>
+  ) : (
+    btn
   );
 }
 
@@ -145,7 +153,7 @@ function ProjectTools() {
           icon={<Icon.eye />}
           label={showWalls ? 'Falak be' : 'Falak ki'}
           on={showWalls}
-          onClick={() => commit((p) => ({ ...p, room: { ...p.room, showWalls: !p.room.showWalls } }))}
+          onClick={() => commit((p) => ({ ...p, room: { ...p.room, showWalls: !p.room.showWalls } }), 'Falak megjelenítése')}
         />
       </Group>
     </>
@@ -163,6 +171,11 @@ function CabinetTools() {
   const updateZone = useStore((s) => s.updateZone);
   const mirror = useStore((s) => s.mirrorCabinet);
   const updateCabinet = useStore((s) => s.updateCabinet);
+  const placeTool = useStore((s) => s.placeTool);
+  const setPlaceTool = useStore((s) => s.setPlaceTool);
+  const openShapeEditor = useStore((s) => s.openShapeEditor);
+  const showHardware = useStore((s) => s.showHardware);
+  const toggleHardware = useStore((s) => s.toggleHardware);
   if (!cab) return null;
   const zone = findZone(cab.root, zoneId ?? cab.root.id) ?? cab.root;
   const leaf = !zone.split;
@@ -182,7 +195,7 @@ function CabinetTools() {
         <CountTool
           icon={<Icon.dividerV />}
           label="Függőleges"
-          title="Függőleges osztóelem (válaszfal): hány részre?"
+          title={leaf ? 'Függőleges osztóelem (válaszfal): hány részre?' : 'Előbb jelölj ki egy tovább nem osztott rekeszt (a fában vagy a 3D nézetben)'}
           unit="rész egymás mellett"
           disabled={!leaf}
           counts={[2, 3, 4, 5, 6]}
@@ -191,26 +204,52 @@ function CabinetTools() {
         <CountTool
           icon={<Icon.dividerH />}
           label="Vízszintes"
-          title="Vízszintes osztóelem (fix polc): hány részre?"
+          title={leaf ? 'Vízszintes osztóelem (fix polc): hány részre?' : 'Előbb jelölj ki egy tovább nem osztott rekeszt (a fában vagy a 3D nézetben)'}
           unit="rész egymás fölött"
           disabled={!leaf}
           counts={[2, 3, 4, 5, 6]}
           onPick={(n) => addDividers('h', n)}
         />
         <Tool
+          icon={<Icon.drawShelf />}
+          label="Polc rajzolása"
+          title="Fix polc berajzolása: vidd az egeret egy rekesz fölé, a méretek élőben látszanak, kattints a lerakáshoz (Esc: kilépés)"
+          on={placeTool === 'h'}
+          onClick={() => setPlaceTool(placeTool === 'h' ? null : 'h')}
+        />
+        <Tool
+          icon={<Icon.drawDivider />}
+          label="Válaszfal rajzolása"
+          title="Válaszfal berajzolása: vidd az egeret egy rekesz fölé, a méretek élőben látszanak, kattints a lerakáshoz (Esc: kilépés)"
+          on={placeTool === 'v'}
+          onClick={() => setPlaceTool(placeTool === 'v' ? null : 'v')}
+        />
+        <Tool
           icon={<Icon.x />}
-          label="Megszüntet"
-          title="A kijelölt zóna felosztásának megszüntetése"
+          label="Megszüntetés"
+          title={leaf ? 'A kijelölt rekesz nincs felosztva' : 'A kijelölt zóna felosztásának megszüntetése: a válaszfalak eltűnnek'}
           disabled={leaf}
           onClick={() => updateZone(cab.id, zone.id, mergeZone)}
         />
       </Group>
       <Group label="Polcok">
-        <Tool icon={<Icon.shelf />} label="Polc +" title="Állítható polc hozzáadása" disabled={!leaf || f === 'drawers'} onClick={() => changeShelves(1)} />
-        <Tool icon={<Icon.shelf />} label="Polc −" title="Állítható polc elvétele" disabled={!leaf || zone.shelves === 0} onClick={() => changeShelves(-1)} />
+        <Tool
+          icon={<Icon.shelf />}
+          label="Polc +"
+          title={!leaf ? 'Előbb jelölj ki egy tovább nem osztott rekeszt' : f === 'drawers' ? 'Fiókos rekeszben nincs állítható polc' : 'Állítható polc hozzáadása'}
+          disabled={!leaf || f === 'drawers'}
+          onClick={() => changeShelves(1)}
+        />
+        <Tool
+          icon={<Icon.shelf />}
+          label="Polc −"
+          title={!leaf ? 'Előbb jelölj ki egy tovább nem osztott rekeszt' : zone.shelves === 0 ? 'Ebben a rekeszben nincs polc' : 'Állítható polc elvétele'}
+          disabled={!leaf || zone.shelves === 0}
+          onClick={() => changeShelves(-1)}
+        />
       </Group>
       <Group label="Frontok">
-        <Tool icon={<Icon.openBox />} label="Nyitott" on={f === 'none'} onClick={() => setFront('none')} />
+        <Tool icon={<Icon.openBox />} label="Nyitott" title="Nincs front: a rekesz nyitott" on={f === 'none'} onClick={() => setFront('none')} />
         <Tool icon={<Icon.doorL />} label="Ajtó bal" title="Egyszárnyú ajtó, bal oldali pánttal" on={f === 'door-left'} onClick={() => setFront('door-left')} />
         <Tool icon={<Icon.doorR />} label="Ajtó jobb" title="Egyszárnyú ajtó, jobb oldali pánttal" on={f === 'door-right'} onClick={() => setFront('door-right')} />
         <Tool icon={<Icon.doorDouble />} label="Kétszárnyú" on={f === 'door-double'} onClick={() => setFront('door-double')} />
@@ -232,13 +271,34 @@ function CabinetTools() {
           onPick={(n) => setFront('drawers', n)}
         />
       </Group>
+      <Group label="Lapok">
+        <Tool
+          icon={<Icon.shapeEdit />}
+          label="Lapalak"
+          title="Lapalak-szerkesztő: körvonal pontjai és kivágások (tipp: dupla kattintás egy lapra)"
+          onClick={() => openShapeEditor(cab.id, '*')}
+        />
+        <Tool icon={<Icon.hinge />} label="Vasalatok" title="Pántok, polctartók és fióksínek mutatása 3D-ben" on={showHardware} onClick={toggleHardware} />
+      </Group>
       <Group label="Zóna">
         <Tool icon={<Icon.copy />} label="Másolás" title="Zóna másolása (Ctrl+C)" onClick={copyZone} />
-        <Tool icon={<Icon.paste />} label="Beillesztés" title="Zóna beillesztése (Ctrl+V)" disabled={!clip} onClick={pasteZone} />
+        <Tool
+          icon={<Icon.paste />}
+          label="Beillesztés"
+          title={clip ? 'Zóna beillesztése (Ctrl+V)' : 'Előbb másolj ki egy zónát (Ctrl+C)'}
+          disabled={!clip}
+          onClick={pasteZone}
+        />
         <Tool icon={<Icon.eraser />} label="Kiürítés" title="Zóna kiürítése" onClick={clearZone} />
       </Group>
       <Group label="Szekrény">
-        <Tool icon={<Icon.plinth />} label="Lábazat" on={cab.plinth > 0} onClick={togglePlinth} />
+        <Tool
+          icon={<Icon.plinth />}
+          label="Láb / lábazat"
+          title="Láb és lábazat be- vagy kikapcsolása (kikapcsolva a korpusz a padlóra áll)"
+          on={cab.construction.plinthType !== 'none' && cab.plinth > 0}
+          onClick={togglePlinth}
+        />
         <Tool
           icon={<Icon.rails />}
           label="Merevítőléc"
@@ -345,7 +405,7 @@ function RoomTools() {
           icon={<Icon.eye />}
           label={room.showWalls ? 'Falak be' : 'Falak ki'}
           on={room.showWalls}
-          onClick={() => commit((p) => ({ ...p, room: { ...p.room, showWalls: !p.room.showWalls } }))}
+          onClick={() => commit((p) => ({ ...p, room: { ...p.room, showWalls: !p.room.showWalls } }), 'Falak megjelenítése')}
         />
       </Group>
     </>

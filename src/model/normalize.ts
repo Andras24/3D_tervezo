@@ -54,7 +54,15 @@ export function normalizeProject(p: Project, materials: Material[], hardware: Ha
       },
     };
   });
-  return { ...p, construction: undefined, ruleSets, defaultRuleSetId, cabinets, room: normalizeRoom(p.room) };
+  return {
+    ...p,
+    construction: undefined,
+    ruleSets,
+    defaultRuleSetId,
+    cabinets,
+    room: normalizeRoom(p.room),
+    costSettings: { labourPercent: p.costSettings?.labourPercent ?? 0, rounding: p.costSettings?.rounding ?? 0 },
+  };
 }
 
 /** Régi tervben a helyiség csak méret volt: ebből négy fal lesz (téglalap alaprajz). */

@@ -139,6 +139,22 @@ function require_user(): array
     return $u;
 }
 
+/**
+ * Ki szerkesztheti (mentheti, törölheti) a tervet: a létrehozó, admin szerepkörű
+ * felhasználó, vagy – régi, gazdátlan tervnél – bárki, aki be van jelentkezve.
+ */
+function can_edit_project(array $user, ?int $createdBy): bool
+{
+    $role = strtolower((string)($user['role'] ?? ''));
+    if (in_array($role, ['admin', 'administrator', 'owner', 'superadmin'], true)) {
+        return true;
+    }
+    if ($createdBy === null || $createdBy === 0) {
+        return true;
+    }
+    return (int)$createdBy === (int)($user['id'] ?? 0);
+}
+
 /** Írásnál csak a saját oldalról érkező kérést fogadjuk el (CSRF ellen). */
 function require_same_origin(): void
 {

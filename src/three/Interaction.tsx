@@ -50,7 +50,7 @@ export function useMoveDrag(cab: Cabinet) {
         if (Math.hypot(ev.clientX - sx, ev.clientY - sy) < DRAG_START_PX) return;
         dragging = true;
         if (controls) controls.enabled = false;
-        useStore.getState().beginLive();
+        useStore.getState().beginLive('Szekrény mozgatása');
         document.body.classList.add('dragging');
       }
       const hit = getRay(ev.clientX, ev.clientY).ray.intersectPlane(plane, new THREE.Vector3());
@@ -129,7 +129,7 @@ export function ResizeHandles({ cab, frontZ }: { cab: Cabinet; frontZ: number })
     const plane = new THREE.Plane().setFromNormalAndCoplanarPoint(n.normalize(), p0);
     const startVal = cab[axis];
     if (controls) controls.enabled = false;
-    useStore.getState().beginLive();
+    useStore.getState().beginLive(`${AXIS_LABEL[axis]} húzása`);
     setActive(axis);
     document.body.classList.add('dragging');
     const move = (ev: PointerEvent) => {
