@@ -56,6 +56,7 @@ Eredmény (felismert csapok, 1 szabadságfok, a megoldás végigfut a névleges 
 
 Saját pálya nélkül (a csésze nem ismerhető fel vagy szokatlan keret): 71B453T, 71T453T,
 70T453T.TL (EXPANDO T), 79B9550/9950 (oszlopos), 79T8500 (harmonika), 71B4500C – ezek a névleges
-szögük szerinti család pályáját kapják (`HINGE_KIN_FAMILY`). A 110°-os pánt vastag ajtónál a teljes
-nyitás végén az ajtó külső éle a korpuszoldal elejéhez ér (~102°), a 3D nézet itt megáll
-(`hingeClearAngle`).
+szögük szerinti család pályáját kapják (`HINGE_KIN_FAMILY`). A 110°-os pánt 18–19 mm-es ajtónál a
+számolt pályán ~102° fölött 1–2 mm-rel az oldal elejébe érne (fix 5 mm furattávolság, 0 rés,
+éles ajtóél); a valóságban szépen kinyílik (András), ezért a 3D nézet a teljes 110°-ig nyit.
+A `hingeClearAngle` csak ellenőrzésre / tesztre maradt.

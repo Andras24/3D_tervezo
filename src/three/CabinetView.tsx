@@ -17,7 +17,7 @@ import { effectiveChoice } from '../model/hwChoice';
 import { DrawerRunners, DrillMarks, Handle, LiftArm, LiftFront, LiftHousings, ShelfSupports, TipOnUnits } from './HardwareView';
 import { AccessoryModels, DrawerInserts, DrawerSides, drawerMetalMaterial, HingeSet, MotionUnits, PocketDoor, PocketHousings, UnderRails, type HingePart } from './BlumParts';
 import { DoorSwing, type DoorSwingState } from './BlumCad';
-import { CUP_FROM_EDGE, hingeAt, hingeClearAngle, hingeMotion, type HingeMotion } from '../model/hingePath';
+import { CUP_FROM_EDGE, hingeAt, hingeMotion, type HingeMotion } from '../model/hingePath';
 import { choiceColor } from '../model/blumColors';
 import { doorMaxAngle, drawerMaxTravel } from '../model/swing';
 import { drawerGallery } from '../model/drawerGallery';
@@ -151,12 +151,6 @@ export const CabinetView = memo(function CabinetView({ cab, materials }: Props) 
   });
   // A pánt valós nyitási pályája (CAD-ből), a névleges nyitásszöggel (pl. 110°, 155°, 170°).
   const hingeMotionOf = (p: Panel) => hingeMotion(hw(chOf(p).hinge) ?? { code: '', name: 'Pánt 110°' });
-  // A nézet legfeljebb addig nyit, amíg az ajtó nem ér a korpuszoldalba (110°-os pánt, vastag ajtó).
-  const doorOpenAngle = (p: Panel) => {
-    const m = hingeMotionOf(p);
-    const clear = hingeClearAngle(m, tCarcass, p.size[2], cab.construction.frontMount === 'inset');
-    return clear >= m.max * 0.8 ? clear : m.max;
-  };
   const handleOf = (p: Panel) => {
     const ch = chOf(p);
     if (!showHardware || !ch.handle || !frontHasHandle(p, liftOf(p), motionOf(p), pocketOf(p), innerHandleOf(cab, p))) return null;
@@ -336,7 +330,7 @@ export const CabinetView = memo(function CabinetView({ cab, materials }: Props) 
                   <>
                   {/* A pántkar és a szerelőtalp a korpuszon marad, a csésze az ajtóval nyílik. */}
                   <group position={[p.center[0] * MM, p.center[1] * MM, p.center[2] * MM]}>{hingesOf(p, 'carcass')}</group>
-                  <Door panel={p} open={isOpen(p)} closeDelay={doorCloseDelay(p)} angle={doorMaxAngle(cab, p, doorOpenAngle(p), room, hingeMotionOf(p))} motion={hingeMotionOf(p)}>
+                  <Door panel={p} open={isOpen(p)} closeDelay={doorCloseDelay(p)} angle={doorMaxAngle(cab, p, hingeMotionOf(p).max, room, hingeMotionOf(p))} motion={hingeMotionOf(p)}>
                     <PanelMesh panel={p} materials={materials} edit={edit} style={frontStyle} highlight={selected && !cabinetMode} onClick={(e) => onPanelClick(e, p)} local />
                     {hingesOf(p)}
                     {handleOf(p)}
