@@ -4,7 +4,18 @@ import { cpSync, mkdirSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 // Ebben a kiadásban mit kell feltölteni / lefuttatni (minden kiadásnál frissítendő).
-const MOST = `LEGÚJABB FRISSÍTÉS (2026-12-17 c: AVENTOS top Blum modellek)
+const MOST = `LEGÚJABB FRISSÍTÉS (2026-12-17 d: rejtett vasalatok jelzése, régi rekesz-vasalatok)
+
+Mit kell feltölteni: a 1_webtarhely_aldomain/ teljes tartalmát (index.html + assets/). Az adatbázis
+és a CRM nem változott.
+
+- Ha a 3D nézetben a vasalatok ki vannak kapcsolva (Vasalat gomb – a böngésző megjegyzi), a nézet
+  jobb felső sarkában jelzés látszik: „Pántok, felnyílók rejtve · Megjelenítés”. A fiókok fém kávája
+  ilyenkor is látszik, ezért eddig úgy tűnt, mintha csak a pántok és felnyílók tűntek volna el.
+- Régi terv: ha egy rekesz saját vasalata (pánt, felnyíló) egy már törölt tételre mutat, a rekesz
+  a szekrény vasalatát kapja (eddig a felnyíló ilyenkor nem jelent meg).
+
+KORÁBBI FRISSÍTÉS (2026-12-17 c: AVENTOS top Blum modellek)
 - Az újra letöltött zip-ekből: AVENTOS HF top, HS top, HL top és HKi szerkezet (22 új modell, a
   karszettek és a HL keresztstabilizátor is). A 3D-ben a felnyílók háza mostantól mind a Blum modell
   (HK-XS kivételével); a HKi az oldallapba marva látszik.

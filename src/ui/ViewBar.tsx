@@ -79,6 +79,12 @@ export function ViewBar() {
             <span>Átlátszó</span>
           </button>
         </div>
+        {!s.showHardware && (
+          // A kapcsoló a böngészőben megmarad: ha rejtve van, jól látható jelzés, hogy ne tűnjön hibának.
+          <button className="vb-hw-hidden" title="A pántok, felnyílók, sínek most rejtve vannak a 3D nézetben" onClick={s.toggleHardware}>
+            Pántok, felnyílók rejtve · <b>Megjelenítés</b>
+          </button>
+        )}
         <div className="vb-group">
           <VBtn title="Falak megjelenítése" on={s.project.room.showWalls} onClick={() => s.commit((p) => ({ ...p, room: { ...p.room, showWalls: !p.room.showWalls } }), 'Falak megjelenítése')}>
             <Icon.room />

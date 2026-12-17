@@ -1,5 +1,5 @@
 import { ALL_PARTS, cloneConstruction, defaultHardwareChoice, defaultRuleSets, isRemovedHardware, sameConstruction } from './defaults';
-import type { Cabinet, Hardware, Material, Project, Room } from './types';
+import type { Cabinet, Hardware, Material, Project, Room, Zone } from './types';
 import { migrateHeader, rectWalls, syncRoomBox } from './walls';
 
 /**
@@ -38,6 +38,7 @@ export function normalizeProject(p: Project, materials: Material[], hardwareIn: 
     else if (ruleSetId && !ruleSets.some((r) => r.id === ruleSetId)) ruleSetId = null;
     return {
       ...c,
+      root: c.root ? cleanZoneHardware(c.root, (id) => !!id && !known.has(id)) : c.root,
       construction,
       ruleSetId,
       parts: { ...ALL_PARTS, ...(c.parts ?? {}) },
@@ -75,6 +76,22 @@ export function normalizeProject(p: Project, materials: Material[], hardwareIn: 
     room: normalizeRoom(p.room),
     costSettings: { labourPercent: p.costSettings?.labourPercent ?? 0, rounding: p.costSettings?.rounding ?? 0 },
   };
+}
+
+/**
+ * Rekeszenkénti vasalat-felülírás megszűnt (törölt / régi Blum) tételre: a kulcs kikerül, így a
+ * rekesz a szekrény vasalatát kapja (különben pl. a bukóajtó felnyíló nélkül, pánt nélkül maradna).
+ */
+function cleanZoneHardware(z: Zone, gone: (id: string | null | undefined) => boolean): Zone {
+  let hardware = z.hardware;
+  if (hardware && Object.values(hardware).some((v) => gone(v))) {
+    hardware = Object.fromEntries(Object.entries(hardware).filter(([, v]) => !gone(v)));
+  }
+  const children = z.split?.children;
+  const nextChildren = children?.map((ch) => cleanZoneHardware(ch, gone));
+  const changedChildren = !!children && nextChildren!.some((ch, i) => ch !== children[i]);
+  if (hardware === z.hardware && !changedChildren) return z;
+  return { ...z, hardware, ...(changedChildren ? { split: { ...z.split!, children: nextChildren! } } : {}) };
 }
 
 /** Régi tervben a helyiség csak méret volt: ebből négy fal lesz (téglalap alaprajz). */
