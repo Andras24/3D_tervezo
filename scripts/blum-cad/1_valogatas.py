@@ -5,6 +5,9 @@ T=json.loads(r'''{"71B3550":"hinge","173L6100":"plate","71B3590":"hinge","71B358
 #  inner = fém belső előlap-profil (i), insert = AMBIA-LINE / ORGA-LINE betét (n), other = egyéb (o).
 T2={}
 for c in "22K2300 22K2500 22K2700 22K2900 20K2B00.06 20K2C00.06 20K2E00.06 20K1101 20K1301 20K1501".split(): T2[c]="lift"
+# AVENTOS HF / HS / HL top és HKi (újra letöltött zip-ek, 2026-12-17)
+for c in "22F2500 22F2800 22S2200 22S2500 22S2800 22L2200 22L2500 24K2300 24K2500 24K2700 24K2800".split(): T2[c]="lift"
+for c in "22F3200 22F3500 22F3900 22S3500 22L3200 22L3500 22L3800 22L3900 22Q1076U 24K42E1 24K8000".split(): T2[c]="other"
 for c in "956.1004 956A1006F 956.1201 973A0500.01 973A0600 973A0700 973A6000 T60L7140 Z10A3000.04 23.A000 23KA000".split(): T2[c]="motion"
 for c in "Z31L1036A ZV4.1042M ZV7.1043C01".split(): T2[c]="inner"
 for c in "175H3100 175H5B00".split(): T2[c]="plate"

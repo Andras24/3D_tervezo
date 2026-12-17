@@ -99,3 +99,11 @@ de a tervező katalógusában nincs ilyen cikkszámú tétel. Ha ezeket felvessz
 - Szerveren: `database/006_teszt_vasalatok_torlese.sql` (minden nem „blum:” és nem a fenti 6 tétel törlődik).
   Böngészőben tárolt könyvtárnál ugyanez egyszer, automatikusan lefut.
 - A CRM `designer_api.php`-je változatlan (a „fittings” végpont a későbbi szinkronhoz megmarad).
+
+## Kiegészítés (2026-12-17 este): újra letöltött zip-ek
+- AVENTOS HF top (279 cikkszám), HS top (96), HL top (118), HKi (38): rendben. Importálva 22 modell:
+  szerkezetek 22F2500/2800, 22S2200/2500/2800, 22L2200/2500, 24K2300/2500/2700/2800 – bekötve
+  (a ház a korpuszoldalon, HKi az oldallap közepén); karszettek 22F3200/3500/3900, 22S3500,
+  22L3200/3500/3800/3900, keresztstabilizátor 22Q1076U, HKi előlaprögzítő 24K42E1 és sapka 24K8000 –
+  konvertálva, nincs elhelyezve.
+- TIP-ON for TANDEMBOX: továbbra is 22 bájtos (üres); a tervező katalógusában nincs ilyen tétel.

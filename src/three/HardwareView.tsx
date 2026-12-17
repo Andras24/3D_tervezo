@@ -259,7 +259,10 @@ export function LiftHousings({ cab, flaps, spec, t, frontZ, color }: { cab: Cabi
   // A takarósapka a választott színben.
   const cover = color ? { ...COVER, color } : COVER;
   // Blum CAD ház: a változatok háza egyforma, az első cikkszám modelljét használjuk.
-  const cadHousing = spec.system === 'hk' || spec.system === 'hk-s' ? spec.variants.map((v) => v.code).find((c) => hasBlum3d(c) && BLUM3D[c].m === 'l') : undefined;
+  // HK-XS-nél a CAD keret más (a szerkezet a karral együtt), ott a saját modell marad.
+  const cadHousing = spec.system !== 'hk-xs' ? spec.variants.flatMap((v) => v.code.split(/\s*\+\s*/)).find((c) => hasBlum3d(c) && BLUM3D[c].m === 'l') : undefined;
+  // HKi: a szerkezet az oldalfalba marva – a CAD x = 0 síkja az oldallap közepe.
+  const inSide = spec.system === 'hki';
   return (
     <group>
       {flaps
@@ -280,11 +283,11 @@ export function LiftHousings({ cab, flaps, spec, t, frontZ, color }: { cab: Cabi
                 {spec.system !== 'hki' && <Box x0={i ? x0 - 1 : x1} x1={i ? x0 : x1 + 1} y0={yTop - g.h + 6} y1={yTop - 6} z0={z1 - g.l + 6} z1={z1 - 6} mat={cover} />}
               </group>
             );
-            // Blum CAD ház (HK top, HK-S): a jobb oldali elem a korpuszoldal belső síkjánál, a bal tükrözve;
+            // Blum CAD ház (HF / HS / HL / HK top, HK-S, HKi): a jobb oldali elem a korpuszoldal belső síkjánál, a bal tükrözve;
             // felül a ház teteje, elöl a ház eleje a saját modell helyén (a kar továbbra is a saját modell).
             return cadHousing ? (
               <CadSafe key={`${p.id}-${i}`} fallback={proc}>
-                <CadFit code={cadHousing} at={[i ? xr : xl, yTop, z1]} anchor={['max', 'max', 'max']} mirror={!i} tint={color ? { hex: color } : undefined} />
+                <CadFit code={cadHousing} at={[inSide ? (i ? xr + t / 2 : xl - t / 2) : i ? xr : xl, yTop, z1]} anchor={[inSide ? 'mid' : 'max', 'max', 'max']} mirror={!i} tint={color ? { hex: color } : undefined} />
               </CadSafe>
             ) : (
               <group key={`${p.id}-${i}`}>{proc}</group>

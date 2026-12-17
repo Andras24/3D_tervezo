@@ -4,11 +4,17 @@ import { cpSync, mkdirSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 // Ebben a kiadásban mit kell feltölteni / lefuttatni (minden kiadásnál frissítendő).
-const MOST = `LEGÚJABB FRISSÍTÉS (2026-12-17 b: a pántok valós nyitási íve)
+const MOST = `LEGÚJABB FRISSÍTÉS (2026-12-17 c: AVENTOS top Blum modellek)
+- Az újra letöltött zip-ekből: AVENTOS HF top, HS top, HL top és HKi szerkezet (22 új modell, a
+  karszettek és a HL keresztstabilizátor is). A 3D-ben a felnyílók háza mostantól mind a Blum modell
+  (HK-XS kivételével); a HKi az oldallapba marva látszik.
+- Csak a webtárhely mappát kell feltölteni. Ha a 006-os SQL még nem futott, azt futtasd le; új SQL nincs.
+
+KORÁBBI FRISSÍTÉS (2026-12-17 b: a pántok valós nyitási íve)
 - Az ajtók a pánt valódi mozgását követik, a Blum CAD modellekből kiszámolt csuklómechanizmus
   szerint: a 110°-os pánt közel tartja az ajtót a korpuszhoz (90°-nál ~3 mm), a 155°-os beugrás
   nélküli pánt 90°-nál a korpuszoldal síkjáig viszi, a 170°-os messze előre tolja (90°-nál ~17 mm,
-  teljes nyitásnál ~21 mm hézag). Az ajtó a pánt teljes szögéig nyílik (nincs 130°-os korlát), a
+  teljes nyitásnál ~21 mm hézag). Az ajtó a pánt teljes szögéig nyílik (a 110°-os is végig) (nincs 130°-os korlát), a
   falak továbbra is megállítják. A csuklókarok is a valós helyzetükben mozognak.
 - Pántos bukóajtó (és AVENTOS HK pántokkal) ugyanígy, függőleges síkban.
 - Pántválasztó (Vasalat fül): élő felülnézeti ábra a nyitási pályáról, a hézaggal 90°-nál és teljes
