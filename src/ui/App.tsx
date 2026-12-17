@@ -1,3 +1,4 @@
+import { deleteSelectedShelf } from './shelfActions';
 import { useEffect, useState } from 'react';
 import { restoreLocalBackup, useStore } from '../store';
 import { Scene } from '../three/Scene';
@@ -17,6 +18,9 @@ import { FloorPlan } from './FloorPlan';
 import { ServerProjects } from './ServerProjects';
 import { StatusBar, ViewBar } from './ViewBar';
 import { TextField } from './controls';
+import { Guide, SimpleList } from './Guide';
+import { SketchEditor } from './SketchEditor';
+import { StartScreen, TemplateGallery } from './StartScreen';
 
 /**
  * Elrendezés a Polyboard munkafolyamata szerint: menüsor, eszközszalag, bal oldalon a
@@ -32,15 +36,31 @@ export function App() {
   const docks = useStore((s) => s.docks);
   const mode = useStore((s) => s.editorMode);
   const [roomLayout, setRoomLayout] = useState<'plan' | 'split' | '3d'>('split');
+  const simple = useStore((s) => s.uiMode === 'simple');
   useShortcuts(() => setHelp(true));
+  const pane = usePaneSizes(simple);
+  const showRight = docks.inspector || simple;
   return (
-    <div className="app">
+    <div className={`app ${simple ? 'simple-mode' : ''}`}>
       <TopBar onHelp={() => setHelp(true)} />
-      <Ribbon />
-      <div className={`workspace ${docks.inspector ? '' : 'no-right'}`}>
+      {!simple && <Ribbon />}
+      <div
+        className={`workspace ${showRight ? '' : 'no-right'} ${simple ? 'simple' : ''}`}
+        style={{ gridTemplateColumns: `${pane.left.collapsed ? 30 : pane.left.w}px minmax(0, 1fr)${showRight ? ` ${pane.right.collapsed ? 30 : pane.right.w}px` : ''}` }}
+      >
+        {!pane.left.collapsed && <Splitter side="left" x={pane.left.w} onDrag={pane.setLeft} onCollapse={() => pane.collapse('left', true)} />}
+        {showRight && !pane.right.collapsed && <Splitter side="right" x={pane.right.w} onDrag={pane.setRight} onCollapse={() => pane.collapse('right', true)} />}
         <div className="left-col">
-          {docks.tree && <ProjectTree />}
-          <ViewDocks />
+          {pane.left.collapsed ? (
+            <CollapsedRail side="left" label={simple ? 'Bútorok' : 'Projekt fa'} onOpen={() => pane.collapse('left', false)} />
+          ) : simple ? (
+            <SimpleList />
+          ) : (
+            <>
+              {docks.tree && <ProjectTree />}
+              <ViewDocks />
+            </>
+          )}
         </div>
         <div className="center">
           {/*
@@ -54,6 +74,7 @@ export function App() {
             <main className="viewport" style={mode === 'room' && roomLayout === 'plan' ? { display: 'none' } : undefined}>
               <Scene />
               <ViewBar />
+              <StartScreen />
             </main>
             {mode === 'room' && (
               <div className="layout-switch">
@@ -71,9 +92,15 @@ export function App() {
               </div>
             )}
           </div>
-          {bottomTab !== 'none' && <CutList />}
+          {!simple && bottomTab !== 'none' && <CutList />}
         </div>
-        {docks.inspector && <Inspector />}
+        {showRight && pane.right.collapsed ? (
+          <CollapsedRail side="right" label={simple ? 'Lépések' : 'Tulajdonságok'} onOpen={() => pane.collapse('right', false)} />
+        ) : simple ? (
+          <Guide />
+        ) : (
+          docks.inspector && <Inspector />
+        )}
       </div>
       <StatusBar />
       <StorageBanner />
@@ -81,6 +108,8 @@ export function App() {
       {newCabinetOpen && <NewCabinetDialog onClose={() => setNewCabinetOpen(false)} />}
       {constructionOpen && <ConstructionDialog onClose={() => setConstructionOpen(false)} />}
       <ShapeEditor />
+      <SketchEditor />
+      <TemplateGallery />
       {help && <HelpDialog onClose={() => setHelp(false)} />}
       <input
         ref={registerFileInput}
@@ -97,13 +126,93 @@ export function App() {
   );
 }
 
+type PaneState = { w: number; collapsed: boolean };
+const PANE_KEY = 'butortervezo.panelek';
+const PANE_LIMITS = { left: [180, 520], right: [280, 640] } as const;
+
+/** Bal (fa) és jobb (Tulajdonságok) panel szélessége és összecsukása, a böngészőben megjegyezve. */
+function usePaneSizes(simple: boolean) {
+  const key = `${PANE_KEY}.${simple ? 'egyszeru' : 'szakerto'}`;
+  const def = { left: { w: simple ? 220 : 260, collapsed: false }, right: { w: simple ? 380 : 340, collapsed: false } };
+  const read = (): { left: PaneState; right: PaneState } => {
+    try {
+      const v = JSON.parse(localStorage.getItem(key) ?? 'null');
+      return v?.left && v?.right ? v : def;
+    } catch {
+      return def;
+    }
+  };
+  const [st, setSt] = useState(read);
+  useEffect(() => setSt(read()), [key]); // eslint-disable-line react-hooks/exhaustive-deps
+  const save = (n: { left: PaneState; right: PaneState }) => {
+    setSt(n);
+    localStorage.setItem(key, JSON.stringify(n));
+    // A 3D nézet a méretváltozást a resize eseményből veszi át.
+    requestAnimationFrame(() => window.dispatchEvent(new Event('resize')));
+  };
+  const clamp = (side: 'left' | 'right', w: number) => Math.round(Math.min(PANE_LIMITS[side][1], Math.max(PANE_LIMITS[side][0], w)));
+  return {
+    left: st.left,
+    right: st.right,
+    setLeft: (w: number) => save({ ...st, left: { ...st.left, w: clamp('left', w) } }),
+    setRight: (w: number) => save({ ...st, right: { ...st.right, w: clamp('right', w) } }),
+    collapse: (side: 'left' | 'right', collapsed: boolean) => save({ ...st, [side]: { ...st[side], collapsed } }),
+  };
+}
+
+/** Húzható elválasztó a panel szélén; dupla kattintás: összecsukás. */
+function Splitter({ side, x, onDrag, onCollapse }: { side: 'left' | 'right'; x: number; onDrag: (w: number) => void; onCollapse: () => void }) {
+  const [drag, setDrag] = useState(false);
+  return (
+    <div
+      className={`pane-splitter ${side} ${drag ? 'on' : ''}`}
+      style={side === 'left' ? { left: x - 4 } : { right: x - 4 }}
+      title="Húzd a szélesség állításához · dupla kattintás: összecsukás"
+      onDoubleClick={onCollapse}
+      onPointerDown={(e) => {
+        e.preventDefault();
+        const start = e.clientX;
+        const w0 = x;
+        setDrag(true);
+        const move = (ev: PointerEvent) => onDrag(side === 'left' ? w0 + (ev.clientX - start) : w0 - (ev.clientX - start));
+        const up = () => {
+          setDrag(false);
+          window.removeEventListener('pointermove', move);
+          window.removeEventListener('pointerup', up);
+        };
+        window.addEventListener('pointermove', move);
+        window.addEventListener('pointerup', up);
+      }}
+    >
+      <button
+        className="pane-collapse"
+        title="Panel összecsukása"
+        onPointerDown={(e) => e.stopPropagation()}
+        onClick={onCollapse}
+      >
+        {side === 'left' ? '‹' : '›'}
+      </button>
+    </div>
+  );
+}
+
+/** Összecsukott panel: keskeny sáv függőleges felirattal, kattintásra kinyílik. */
+function CollapsedRail({ side, label, onOpen }: { side: 'left' | 'right'; label: string; onOpen: () => void }) {
+  return (
+    <button className={`collapsed-rail ${side}`} onClick={onOpen} title={`${label} kinyitása`}>
+      <span className="cr-arrow">{side === 'left' ? '›' : '‹'}</span>
+      <span className="cr-label">{label}</span>
+    </button>
+  );
+}
+
 function useShortcuts(onHelp: () => void) {
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const tag = (e.target as HTMLElement)?.tagName;
       if (tag === 'INPUT' || tag === 'SELECT' || tag === 'TEXTAREA') return;
       const s = useStore.getState();
-      if (s.shapeEditor) return; // a lapalak-szerkesztő saját billentyűket kezel
+      if (s.shapeEditor || s.sketch || s.galleryOpen) return; // a saját ablakok saját billentyűket kezelnek
       const mod = e.metaKey || e.ctrlKey;
       const k = e.key.toLowerCase();
       if (mod) {
@@ -151,7 +260,12 @@ function useShortcuts(onHelp: () => void) {
       const views: Record<string, Parameters<typeof s.setView>[0]> = { '1': 'front', '2': 'back', '3': 'left', '4': 'right', '5': 'top', '0': 'iso' };
       if (views[e.key]) s.setView(views[e.key]);
       else if (k === 'f') s.requestFit();
-      else if (k === 'n' && s.editorMode === 'project') s.setNewCabinetOpen(true);
+      else if (k === 'n' && s.editorMode === 'project' && s.uiMode === 'expert') s.setNewCabinetOpen(true);
+      else if (k === 'k') s.setGalleryOpen(true);
+      else if (k === 'd') {
+        const sel = s.project.cabinets.find((c) => c.id === s.selectedCabinetId);
+        s.openSketch(sel && !sel.board ? sel.id : null);
+      }
       else if (k === 'g') s.toggleMagnet();
       else if (k === 't') s.toggleDoors();
       else if (k === 'm') s.toggleDims();
@@ -161,8 +275,12 @@ function useShortcuts(onHelp: () => void) {
         e.preventDefault();
         toggleFullscreen();
       } else if (e.key === '?') onHelp();
-      else if (e.key === 'Enter' && s.editorMode === 'project' && s.selectedCabinetId) s.enterCabinet(s.selectedCabinetId);
-      else if ((e.key === 'Delete' || e.key === 'Backspace') && s.selectedCabinetId && s.editorMode === 'project' && !s.selectedZoneId) {
+      else if (e.key === 'Enter' && s.editorMode === 'project' && s.selectedCabinetId && s.uiMode === 'expert') s.enterCabinet(s.selectedCabinetId);
+      else if ((e.key === 'Delete' || e.key === 'Backspace') && s.selectedShelf) {
+        deleteSelectedShelf();
+      } else if (e.key === 'Escape' && s.selectedShelf) {
+        s.selectShelf(s.selectedShelf.cabinetId, null);
+      } else if ((e.key === 'Delete' || e.key === 'Backspace') && s.selectedCabinetId && s.editorMode === 'project' && !s.selectedZoneId) {
         s.removeCabinet(s.selectedCabinetId);
       } else if (e.key === 'Escape') {
         const cab = s.project.cabinets.find((c) => c.id === s.selectedCabinetId);
@@ -190,6 +308,8 @@ function TopBar({ onHelp }: { onHelp: () => void }) {
   const undoLabel = useStore((s) => s.pastLabels[s.pastLabels.length - 1]);
   const redoLabel = useStore((s) => s.futureLabels[0]);
   const setLibraryOpen = useStore((s) => s.setLibraryOpen);
+  const uiMode = useStore((s) => s.uiMode);
+  const setUiMode = useStore((s) => s.setUiMode);
 
   return (
     <header className="topbar">
@@ -198,7 +318,7 @@ function TopBar({ onHelp }: { onHelp: () => void }) {
           <Icon.cube />
         </span>
       </div>
-      <MenuBar onHelp={onHelp} />
+      {uiMode === 'expert' && <MenuBar onHelp={onHelp} />}
       <div className="tb-group">
         <button className="icon-btn" onClick={undo} disabled={!canUndo} title={`Visszavonás${undoLabel ? `: ${undoLabel}` : ''} (Ctrl+Z)`}>
           <Icon.undo />
@@ -211,9 +331,19 @@ function TopBar({ onHelp }: { onHelp: () => void }) {
         <TextField value={project.name} onChange={rename} />
       </div>
       <div className="spacer" />
-      <button className="btn ghost" onClick={() => setLibraryOpen(true)} title="Anyagok, élzárók, vasalatok">
-        <Icon.list /> Könyvtár
-      </button>
+      <div className="mode-switch" role="radiogroup" aria-label="Felület">
+        <button className={uiMode === 'simple' ? 'on' : ''} onClick={() => setUiMode('simple')} title="Vezetett tervezés lépésenként, kezdőknek és ügyfeleknek">
+          Egyszerű
+        </button>
+        <button className={uiMode === 'expert' ? 'on' : ''} onClick={() => setUiMode('expert')} title="Teljes, Polyboard-szerű szerkesztő: rekeszek, szerkezet, listák">
+          Szakértő
+        </button>
+      </div>
+      {uiMode === 'expert' && (
+        <button className="btn ghost" onClick={() => setLibraryOpen(true)} title="Anyagok, élzárók, vasalatok">
+          <Icon.list /> Könyvtár
+        </button>
+      )}
       <ServerProjects />
     </header>
   );
@@ -247,11 +377,14 @@ function HelpDialog({ onClose }: { onClose: () => void }) {
     ['Dupla kattintás / Enter', 'Szekrény szerkesztő megnyitása'],
     ['Esc', 'Feljebb a zónafában, végül vissza a projekthez'],
     ['1 / 2 / 3 / 4 / 5 / 0', 'Szemből / hátulról / balról / jobbról / felülről / térhatású'],
+    ['Hol állítom? (Tulajdonságok teteje)', 'Beállítás keresése: írd be pl. „lábazat”, „pánt”, „élzáró”, és odavisz'],
     ['N', 'Új szekrény (típus, méretek, előnézet)'],
+    ['K', 'Sablontár: kész bútorok és saját sablonok'],
+    ['D', 'Rajzold meg elölnézetből (kijelölt szekrény, vagy új bútor)'],
     ['Dupla kattintás a Helyiségre', 'Helyiség szerkesztő: falak, sarokszögek, nyílások'],
     ['W (helyiségben)', 'Fal rajzolása; közben szám + Enter = pontos hossz, Esc = kész'],
     ['Del (helyiségben)', 'Kijelölt fal vagy nyílás törlése'],
-    ['Húzás a szekrényen', 'Szabad mozgatás a padlón (mágneses illesztés a szekrényekhez, falakhoz)'],
+    ['✥ fogantyú húzása / Shift + húzás', 'Szekrény mozgatása (mágneses illesztés; a falakon túl nem tehető)'],
     ['Narancs nyilak', 'Szélesség, magasság, mélység húzással'],
     ['G / Alt húzás közben', 'Mágnes be/ki / ideiglenesen ki'],
     ['F', 'Igazítás a képernyőre'],
@@ -278,7 +411,8 @@ function HelpDialog({ onClose }: { onClose: () => void }) {
         <p className="muted small">
           A munka két szerkesztőben folyik. <b>Projektben</b> a szekrényeket helyezed el a helyiségben. Egy szekrényre duplán
           kattintva a <b>szekrény szerkesztő</b> nyílik: itt a kijelölt zónába osztóelemeket, polcokat, ajtókat és fiókokat teszel
-          az eszközszalagról, a részleteket jobbra a tulajdonságoknál állítod.
+          az eszközszalagról. Minden beállítás egy helyen van: jobbra, a Tulajdonságoknál (Szekrény és Rekesz fül); a nézetsáv
+          csak a megjelenítést kapcsolja (falak, vasalatok, méretek).
         </p>
         <table className="keys">
           <tbody>

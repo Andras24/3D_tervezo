@@ -31,7 +31,7 @@ const H = DEFAULT_HARDWARE;
 
 describe('zóna számítások', () => {
   it('moveZonePart: a rész a méretével együtt cserél helyet', () => {
-    const z = splitZone(newZone(), 'v', 3);
+    const z = splitZone(newZone(), 'v', 3, true);
     z.split!.sizes = [100, 200, 300];
     const out = moveZonePart(z, 1, -1);
     expect(out.split!.children.map((c) => c.id)).toEqual([
@@ -65,7 +65,7 @@ describe('zóna számítások', () => {
       'z:door:0': { baseU: 1, baseV: 1, outline: null, cutouts: [] },
       'other:door:0': { baseU: 1, baseV: 1, outline: null, cutouts: [] },
     };
-    const z = splitZone({ ...newZone(), id: 'z' } as any, 'v', 2);
+    const z = splitZone({ ...newZone(), id: 'z' } as any, 'v', 2, true);
     const r = transferShapesForSplit(shapes, 'z', z.split!.children);
     expect(r.moved).toBe(1);
     expect(r.shapes['other:door:0']).toBeDefined();
@@ -73,7 +73,7 @@ describe('zóna számítások', () => {
   });
 
   it('findZone / findParent / zonePath / mapZone', () => {
-    const z = splitZone(newZone(), 'v', 2);
+    const z = splitZone(newZone(), 'v', 2, true);
     const childId = z.split!.children[0].id;
     expect(findZone(z, childId)?.id).toBe(childId);
     expect(findParent(z, childId)?.id).toBe(z.id);
@@ -84,7 +84,7 @@ describe('zóna számítások', () => {
   });
 
   it('countLeaves / mirrorZone / zoneLabel', () => {
-    const z = splitZone(newZone(), 'v', 2);
+    const z = splitZone(newZone(), 'v', 2, true);
     expect(countLeaves(z)).toBe(2);
     const d = newZone();
     d.front = { type: 'door-left', count: 0 };
@@ -95,7 +95,7 @@ describe('zóna számítások', () => {
   });
 
   it('mergeZoneParts: szomszédos részek egybevonása', () => {
-    const z = splitZone(newZone(), 'v', 3);
+    const z = splitZone(newZone(), 'v', 3, true);
     z.split!.sizes = [300, 400, 500];
     const ids = z.split!.children.slice(0, 2).map((c) => c.id);
     const m = mergeZoneParts(z, ids, 18);
@@ -103,7 +103,7 @@ describe('zóna számítások', () => {
     expect(m.split!.sizes[0]).toBe(300 + 400 + 18);
     const ids2 = [z.split!.children[0].id, z.split!.children[2].id];
     expect(mergeZoneParts(z, ids2, 18)).toBe(z);
-    const z2 = splitZone(newZone(), 'v', 2);
+    const z2 = splitZone(newZone(), 'v', 2, true);
     z2.split!.sizes = [300, 300];
     const all = z2.split!.children.map((c) => c.id);
     const m2 = mergeZoneParts(z2, all, 18);
@@ -111,9 +111,9 @@ describe('zóna számítások', () => {
   });
 
   it('collectZoneIds: az egész leszármazott ágat bejárja', () => {
-    const z = splitZone(newZone(), 'v', 2);
+    const z = splitZone(newZone(), 'v', 2, true);
     const child = z.split!.children[0];
-    const sub = splitZone(child, 'h', 2);
+    const sub = splitZone(child, 'h', 2, true);
     // replace child with split version
     z.split!.children[0] = sub;
     const ids = collectZoneIds(z);
@@ -133,7 +133,7 @@ describe('zóna számítások', () => {
 
 describe('geometria számítások', () => {
   it('childSizes', () => {
-    const z = splitZone(newZone(), 'h', 3);
+    const z = splitZone(newZone(), 'h', 3, true);
     z.split!.sizes = [200, null, null];
     expect(childSizes(z, 1000, 18)).toEqual([200, 382, 382]);
   });
@@ -239,13 +239,13 @@ describe('handleCenter', () => {
     const panel: any = { role: 'door', size: [600, 700, 18], hinge: 'left' };
     const c = handleCenter(panel);
     expect(c.u).toBe(550);
-    expect(c.v).toBe(640);
+    expect(c.v).toBe(550);
   });
   it('jobb pántos ajtó', () => {
     const panel: any = { role: 'door', size: [600, 700, 18], hinge: 'right' };
     const c = handleCenter(panel);
     expect(c.u).toBe(50);
-    expect(c.v).toBe(640);
+    expect(c.v).toBe(550);
   });
   it('felnyíló (top hinge)', () => {
     const panel: any = { role: 'door', size: [600, 400, 18], hinge: 'top' };

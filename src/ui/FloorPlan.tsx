@@ -57,13 +57,15 @@ export function FloorPlan() {
 
   const boxRef = useRef<HTMLDivElement>(null);
   const svgRef = useRef<SVGSVGElement>(null);
-  const [size, setSize] = useState({ w: 600, h: 400 });
+  const [size, setSize] = useState({ w: 0, h: 0 });
   const [view, setView] = useState<View>({ cx: 2000, cz: 1600, k: 0.12 });
   const [drag, setDrag] = useState<Drag | null>(null);
   const [hoverPt, setHoverPt] = useState<Pt | null>(null);
   /** Rajzolás: a lerakott pontok, a kurzor helye és a begépelt hossz. */
   const [draw, setDraw] = useState<{ pts: Pt[]; typed: string }>({ pts: [], typed: '' });
-  const fitted = useRef(false);
+  /** Kézzel nagyított / eltolt nézet: ilyenkor az ablakméretezés nem igazít újra. */
+  const userMoved = useRef(false);
+  const fitTick = useStore((s) => s.fitTick);
 
   useLayoutEffect(() => {
     const el = boxRef.current;
@@ -82,12 +84,16 @@ export function FloorPlan() {
     setView({ cx: (b.x0 + b.x1) / 2, cz: (b.z0 + b.z1) / 2, k: Math.max(0.02, Math.min(size.w / w, size.h / h)) });
   }, [walls, room.width, room.depth, size.w, size.h]);
 
+  // Alapból mindig a képernyőhöz igazít: megnyitáskor, ablakméretezéskor (amíg nem nagyítottál
+  // vagy toltad el kézzel), és az Igazítás (F) kérésre.
   useEffect(() => {
-    if (!fitted.current && size.w > 50) {
-      fitted.current = true;
-      fit();
-    }
-  }, [fit, size.w]);
+    if (size.w > 50 && size.h > 50 && !userMoved.current) fit();
+  }, [size.w, size.h]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => {
+    if (!fitTick) return;
+    userMoved.current = false;
+    fit();
+  }, [fitTick]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Eszközváltáskor a félbehagyott rajzolás elvész.
   useEffect(() => setDraw({ pts: [], typed: '' }), [tool]);
@@ -106,6 +112,7 @@ export function FloorPlan() {
     if (!el) return;
     const onWheel = (e: WheelEvent) => {
       e.preventDefault();
+      userMoved.current = true;
       const r = el.getBoundingClientRect();
       setView((v) => {
         const k = Math.max(0.015, Math.min(2, v.k * Math.exp(-e.deltaY * 0.0015)));
@@ -255,6 +262,7 @@ export function FloorPlan() {
     }
     const st = useStore.getState();
     if (drag.kind === 'pan') {
+      if (Math.hypot(e.clientX - drag.sx, e.clientY - drag.sy) > 3) userMoved.current = true;
       setView({ ...drag.v0, cx: drag.v0.cx - (e.clientX - drag.sx) / drag.v0.k, cz: drag.v0.cz - (e.clientY - drag.sy) / drag.v0.k });
       return;
     }
@@ -445,7 +453,7 @@ export function FloorPlan() {
           <Icon.wallDraw /> Fal rajzolása
         </button>
         <span className="fp-sep" />
-        <button className="fp-btn icon" onClick={fit} title="Igazítás az ablakhoz">
+        <button className="fp-btn icon" onClick={() => { userMoved.current = false; fit(); }} title="Igazítás az ablakhoz">
           <Icon.fit />
         </button>
       </div>

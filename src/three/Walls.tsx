@@ -178,9 +178,10 @@ function WallMesh({ wall, room, selected, selOpening, roomMode }: { wall: Wall; 
 
   const color = wall.color ?? room.wall;
   const onClick = (e: ThreeEvent<MouseEvent>) => {
-    if (!roomMode) return;
     e.stopPropagation();
     if (e.delta > 4) return;
+    // Tervezés közben a falra / nyílászáróra kattintás megszünteti a szekrény kijelölését.
+    if (!roomMode) return useStore.getState().selectCabinet(null);
     selectWall(wall.id);
   };
 
@@ -210,9 +211,10 @@ function Box({ x0, x1, y0, y1, z0, z1, color, opacity = 1, onClick, edges }: { x
 function OpeningMesh({ o, wall, room, H, L, selected, roomMode }: { o: WallOpening; wall: Wall; room: Room; H: number; L: number; selected: boolean; roomMode: boolean }) {
   const selectWall = useStore((s) => s.selectWall);
   const onClick = (e: ThreeEvent<MouseEvent>) => {
-    if (!roomMode) return;
     e.stopPropagation();
     if (e.delta > 4) return;
+    // Tervezés közben a falra / nyílászáróra kattintás megszünteti a szekrény kijelölését.
+    if (!roomMode) return useStore.getState().selectCabinet(null);
     selectWall(wall.id, o.id);
   };
   const t = wall.thickness;

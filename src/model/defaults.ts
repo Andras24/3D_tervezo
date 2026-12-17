@@ -1,5 +1,7 @@
 import { rectWalls } from './walls';
-import { BLUM_HARDWARE } from './blumCatalog';
+import { BLUM_HARDWARE, isRetiredBlumId } from './blumCatalog';
+
+const BLUM_DEFAULT_IDS = new Set(['blum:71B3550', 'blum:tandembox-antaro-M']);
 import type { Cabinet, CabinetParts, Construction, RuleSet, Hardware, HardwareCategory, HardwareChoice, Material, Project, Zone } from './types';
 
 let counter = 0;
@@ -28,22 +30,14 @@ export const DEFAULT_MATERIALS: Material[] = [
   { id: 'abs-antracit-2', name: 'ABS antracit 2', kind: 'edge', thickness: 2, width: 22, color: '#3b3d40', texture: 'solid', grain: false, price: 220 },
 ];
 
+/**
+ * Az alap vasalatlista: a Blum katalógus tételei + néhány általános szerkezeti tétel (polctartó,
+ * összekötők, fogantyú, láb), amire a geometria, a furatkép és a vasalatlista épít.
+ * A korábbi becsült (nem katalógusos) pánt és fiókcsúszó, valamint a CRM-ből átvett tételek
+ * 2026-12-17-én kikerültek (lásd REMOVED_HARDWARE_IDS, isRemovedHardware).
+ * Alapértelmezett: CLIP top BLUMOTION 110° pánt és TANDEMBOX antaro M (az egyszerű mód „alap” csomagja).
+ */
 export const DEFAULT_HARDWARE: Hardware[] = [
-  {
-    id: 'hw-pant-110',
-    name: 'Pánt 110°, ráütődő, csillapított',
-    category: 'hinge',
-    unit: 'db',
-    price: 950,
-    isDefault: true,
-    // Ø35 kehely 21,5 mm-re az ajtó élétől + két rögzítő furat.
-    drilling: [
-      { x: 21.5, y: 0, d: 35, depth: 13 },
-      { x: 31, y: -22.5, d: 8, depth: 11 },
-      { x: 31, y: 22.5, d: 8, depth: 11 },
-    ],
-  },
-  { id: 'hw-csuszo-500', name: 'Fiókcsúszó, teljes kihúzás, 500', category: 'slide', unit: 'pár', price: 3900, length: 500, isDefault: true },
   { id: 'hw-polctarto-5', name: 'Polctartó Ø5', category: 'shelf-support', unit: 'db', price: 20, isDefault: true, drilling: [{ x: 0, y: 0, d: 5, depth: 10 }] },
   { id: 'hw-konfirmat', name: 'Konfirmát csavar 7×50', category: 'connector', unit: 'db', price: 15, isDefault: true, drilling: [{ x: 0, y: 0, d: 7, depth: 50 }] },
   { id: 'hw-excenter', name: 'Excenter Ø15 + csap', category: 'connector', unit: 'db', price: 90, drilling: [{ x: 0, y: 0, d: 15, depth: 13.5 }] },
@@ -61,12 +55,30 @@ export const DEFAULT_HARDWARE: Hardware[] = [
     ],
   },
   { id: 'hw-lab-100', name: 'Állítható láb 100', category: 'leg', unit: 'db', price: 250, isDefault: true },
-  ...BLUM_HARDWARE,
+  ...BLUM_HARDWARE.map((h) => (BLUM_DEFAULT_IDS.has(h.id) ? { ...h, isDefault: true } : h)),
 ];
+
+/** Megszűnt alaptételek: a becsült pánt és fiókcsúszó (helyettük a Blum alapértelmezettek). */
+export const REMOVED_HARDWARE_IDS = new Set(['hw-pant-110', 'hw-csuszo-500']);
+
+/** Az általános szerkezeti tételek, amik a Blum mellett maradnak (a geometria / furatkép használja). */
+export const STRUCTURAL_HARDWARE_IDS = new Set(['hw-polctarto-5', 'hw-konfirmat', 'hw-excenter', 'hw-tipli-8', 'hw-fogantyu-128', 'hw-lab-100']);
+
+/**
+ * Kiszűrendő vasalat: a megszűnt alaptételek, a CRM szerelvénytárából korábban átvett tételek
+ * (crmFittingId) és a régi, nem katalógusból származó „Blum” tételek.
+ */
+export function isRemovedHardware(h: Pick<Hardware, 'id'> & { crmFittingId?: unknown }): boolean {
+  return REMOVED_HARDWARE_IDS.has(h.id) || isRetiredBlumId(h.id) || 'crmFittingId' in h;
+}
 
 export const HARDWARE_CATEGORIES: { value: HardwareCategory; label: string; choiceKey?: keyof Omit<HardwareChoice, 'extras'> }[] = [
   { value: 'hinge', label: 'Pánt', choiceKey: 'hinge' },
-  { value: 'slide', label: 'Fiókcsúszó', choiceKey: 'slide' },
+  { value: 'slide', label: 'Fiókrendszer', choiceKey: 'slide' },
+  { value: 'lift', label: 'Felnyíló', choiceKey: 'lift' },
+  { value: 'motion', label: 'Nyitástámogatás', choiceKey: 'motion' },
+  { value: 'insert', label: 'Fiókbetét (osztó)', choiceKey: 'insert' },
+  { value: 'pocket', label: 'Pocket (REVEGO)', choiceKey: 'pocket' },
   { value: 'shelf-support', label: 'Polctartó', choiceKey: 'shelfSupport' },
   { value: 'connector', label: 'Összekötő', choiceKey: 'connector' },
   { value: 'handle', label: 'Fogantyú', choiceKey: 'handle' },
@@ -83,6 +95,16 @@ export function defaultHardwareChoice(hw: Hardware[]): HardwareChoice {
   return {
     hinge: pick('hinge'),
     slide: pick('slide'),
+    // Felnyíló: a megjelölt alapértelmezett, különben az AVENTOS HK top (a leggyakoribb bukóajtó-vasalat).
+    lift: (() => {
+      const list = hw.filter((h) => h.category === 'lift' && !h.orphan);
+      return (list.find((h) => h.isDefault) ?? list.find((h) => h.lift?.system === 'hk') ?? list[0])?.id ?? null;
+    })(),
+    // Nyitástámogatás csak akkor, ha kifejezetten alapértelmezettnek jelölték.
+    motion: hw.find((h) => h.category === 'motion' && !h.orphan && h.isDefault)?.id ?? null,
+    // Fiókbetét és pocketrendszer csak külön választásra.
+    insert: hw.find((h) => h.category === 'insert' && !h.orphan && h.isDefault)?.id ?? null,
+    pocket: null,
     shelfSupport: pick('shelf-support'),
     connector: pick('connector'),
     handle: pick('handle'),
@@ -109,7 +131,7 @@ export const DEFAULT_CONSTRUCTION: Construction = {
   slidingOverlap: 30,
   carcassEdges: 'front',
   setbacks: { shelf: 20, fixed: 0 },
-  drawer: { sideGap: 13, topRef: 'zone', topGap: 30, height: 120, maxHeight: 250, bottomGap: 15, backRef: 'auto', backGap: 10, depth: 450 },
+  drawer: { sideGap: 13, topRef: 'zone', topGap: 30, height: 120, maxHeight: 250, bottomGap: 15, backRef: 'auto', backGap: 10, depth: 450, innerSetback: 3, innerSideGap: 2, innerSpacer: 'auto', innerSpacerThickness: 0, innerSpacerHeight: 60 },
 };
 
 export function cloneConstruction(c: Construction = DEFAULT_CONSTRUCTION): Construction {

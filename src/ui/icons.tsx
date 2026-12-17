@@ -257,6 +257,13 @@ export const Icon = {
       <path d="M3.5 9.2h17M3.5 14.8h17M10.5 6.4h3M10.5 12h3M10.5 17.6h3" />
     </svg>
   ),
+  innerDrawer: () => (
+    <svg {...P}>
+      <rect x="3.5" y="3.5" width="17" height="17" rx="1.5" opacity="0.5" />
+      <path d="M6.5 12.5h11v3.5h-11zM6.5 17h11v2h-11z" strokeDasharray="2 1.4" />
+      <path d="M17 7.5v2.5" />
+    </svg>
+  ),
   doorL: () => (
     <svg {...P}>
       <rect x="5" y="3" width="14" height="18" rx="1" />
@@ -281,6 +288,12 @@ export const Icon = {
     <svg {...P}>
       <rect x="3.5" y="5" width="17" height="14" rx="1" />
       <path d="M11 16h2M3.5 5l2-2h13l2 2" />
+    </svg>
+  ),
+  edgeBand: () => (
+    <svg {...P}>
+      <rect x="4" y="7" width="16" height="10" rx="1" />
+      <path d="M4 7h16" strokeWidth="3.2" />
     </svg>
   ),
   openBox: () => (

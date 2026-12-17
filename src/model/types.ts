@@ -33,7 +33,7 @@ export interface Material {
   orphan?: boolean;
 }
 
-export type HardwareCategory = 'hinge' | 'slide' | 'shelf-support' | 'connector' | 'handle' | 'leg' | 'other';
+export type HardwareCategory = 'hinge' | 'slide' | 'lift' | 'motion' | 'insert' | 'pocket' | 'shelf-support' | 'connector' | 'handle' | 'leg' | 'other';
 
 /** Egy furat a vasalat saját koordinátarendszerében (mm). */
 export interface Hole {
@@ -51,7 +51,7 @@ export interface Hole {
 export interface DrawerSystem {
   kind: 'box' | 'runner';
   /** Kapható névleges hosszak a sín (és doboznál a káva-készlet) cikkszámával. */
-  lengths: { nl: number; code: string; sideCode?: string }[];
+  lengths: { nl: number; code: string; sideCode?: string; price?: number; sidePrice?: number }[];
   /** Doboz: fenéklap szélessége = LW − widthDeduct. Vezetősín: belső fiókszélesség = LW − widthDeduct. */
   widthDeduct: number;
   /** Doboz: fenéklap hossza = NL − lengthDeduct. Vezetősín: fiókhossz = NL − lengthDeduct. */
@@ -60,30 +60,54 @@ export interface DrawerSystem {
   backWidthDeduct?: number;
   /** Doboz: fahátfal magassága (mm). */
   backHeight?: number;
+  /** Doboz: hátfalrögzítő fa hátfalhoz (bal/jobb pár) cikkszáma, fiókonként 1 pár; METABOX-nál a kávába épített. */
+  backFixing?: string;
+  /** Doboz: előlaprögzítő (pár) cikkszáma, csavaros változat; fiókonként 1 pár. Üres, ha a garnitúra tartalmazza. */
+  frontFixing?: string;
+  /** Belső fióknál (fa belső előlappal) a külön előlaprögzítő cikkszáma, ha eltér (METABOX: ZIF.30x0). */
+  innerFrontFixing?: string;
+  /**
+   * Gyári fém belső előlap (Blum: „Előlap nút nélkül”, méretre vágandó LW − deduct) és az
+   * előlaptartó készlet (fiókonként 1). `holderByGallery`: a magasító változata szerinti tartó.
+   */
+  innerMetal?: {
+    code: string;
+    stock: number;
+    deduct: number;
+    holder: string;
+    holderByGallery?: Record<string, string>;
+    /** A profil alsó és felső éle a káva alsó élétől (mm, a Blum CAD szerint). */
+    py: [number, number];
+    /** A profil mélysége és mennyivel áll a káva vége elé (mm, CAD). */
+    depth: number;
+    ahead: number;
+  };
+  /** A hátfal- és előlaprögzítő ára (Ft/pár), a könyvtárban vagy árlista CSV-vel megadva. */
+  backFixingPrice?: number;
+  frontFixingPrice?: number;
   /** Doboz: káva magassága (mm). */
   sideHeight?: number;
   /** Doboz: káva vastagsága (mm, a 3D nézethez). */
   sideThickness?: number;
-}
-
-/**
- * Felnyíló (AVENTOS) erőhordozó vagy emelőkar készlet. KH = korpuszmagasság (mm), FG = előlapsúly
- * a kétszeres fogantyúsúllyal (kg), LF (teljesítményfaktor) = KH × FG. Amelyik tartomány meg van adva,
- * annak teljesülnie kell. Az extras tételek készletenként egyszer kellenek (takarósapka, előlaprögzítő…).
- */
-export interface LiftKit {
-  system: string;
-  /** Rendszerek sorrendje a választásnál: a kisebb az elsődleges (HK top 1, HL top 2, HS top 3). */
-  rank: number;
-  /** 'arm': emelőkar készlet, a rendszer erőhordozója mellé választjuk. */
-  part?: 'arm';
-  khMin: number;
-  khMax: number;
-  lfMin?: number;
-  lfMax?: number;
-  fgMin?: number;
-  fgMax?: number;
-  extras?: string[];
+  /** Doboz: korláttal (railing) készült változat (pl. Antaro C/D): a káva tetején korlát jelenik meg. */
+  railing?: boolean;
+  /**
+   * Fiókmagasító a káva fölött (C / D magasság): korlát (1–2 rúd) vagy nagyfelületű elem
+   * (üveg / fa betét, LEGRABOX free). A magasság a fiók teljes magassága a fenék alsó síkjától.
+   */
+  gallery?: { kind: 'rail' | 'panel'; height: number; rails?: number };
+  /**
+   * A katalógus szerint választható magasítók (pl. antaro D: 1 korlát vagy duplakorlát; LEGRABOX C:
+   * korlát vagy nagyfelületű magasító elem). Az első az alapértelmezett, ha nincs külön `gallery`.
+   */
+  galleryOptions?: { id: string; label: string; gallery: NonNullable<DrawerSystem['gallery']> }[];
+  /**
+   * Oldalmagasítás korlátos fióknál: a rokon katalógustételek (pl. antaro D M kávával / K kávával).
+   * Az első a „nincs magasítás” (alap). A választás a fiókrendszert cseréli a rokon tételre.
+   */
+  raiseVariants?: { id: string; label: string; hw: string; raised?: boolean }[];
+  /** Termékcsalád a 3D megjelenéshez (legrabox, merivobox, tandembox, metabox, movento, tandem). */
+  system?: string;
 }
 
 export interface Hardware {
@@ -103,18 +127,105 @@ export interface Hardware {
   drilling?: Hole[];
   /** Fiókrendszer / vezetősín katalógusadatai: ebből számoljuk a fiók lapjait. */
   drawer?: DrawerSystem;
+  /** Felnyíló (AVENTOS) katalógusadatai: ebből választjuk az erőhordozót és a 3D mozgást. */
+  lift?: LiftSystem;
+  /** Nyitástámogatás (TIP-ON, SERVO-DRIVE) adatai. */
+  motion?: MotionSystem;
+  /** Belső osztó (AMBIA-LINE, ORGA-LINE) adatai. */
+  insert?: InsertSystem;
+  /** Pocketrendszer (REVEGO) adatai. */
+  pocket?: PocketSystem;
+  /** 3D-modell egyedi tartozékhoz (szekrényfelfüggesztő, CABLOXX, SPACE STEP…). */
+  model?: AccessoryModel;
   /** Pántnál: a pántonként szükséges szerelőtalp (vasalat-azonosító). */
   plate?: string;
-  /** Felnyíló erőhordozó készlet (AVENTOS): a teljesítményfaktor és a korpuszmagasság tartománya. */
-  lift?: LiftKit;
   note?: string;
   orphan?: boolean;
 }
 
+export type LiftKind = 'hf' | 'hs' | 'hl' | 'hk' | 'hk-s' | 'hk-xs' | 'hki';
+
+/**
+ * Felnyíló vasalat (AVENTOS): a változatot erőtényezővel (LF = KH × frontsúly kg) vagy
+ * HS/HL-nél a korpuszmagasság és a frontsúly tartománya szerint választjuk.
+ */
+export interface LiftSystem {
+  system: LiftKind;
+  /** Kell-e pánt a front felső élén (HK-típusoknál igen, HF/HS/HL-nél nem). */
+  needsHinges: boolean;
+  /** Korpusz belső magassága (KH) tartomány, mm. */
+  khMin: number;
+  khMax: number;
+  maxWidth: number;
+  /** Nyitásszög a 3D-hez (billenő típusoknál). */
+  angle: number;
+  variants: { code: string; lfMin?: number; lfMax?: number; khMin?: number; khMax?: number; fgMin?: number; fgMax?: number }[];
+  /** Kötelező kiegészítők (takarósapka, előlaprögzítő, karszett) felnyílónként. */
+  extras?: { code: string; name: string; qty: number }[];
+}
+
+/** Nyitástámogatás: TIP-ON (nyomásra nyit), TIP-ON BLUMOTION, SERVO-DRIVE (elektromos). */
+export interface MotionSystem {
+  system: 'tip-on' | 'tip-on-blumotion' | 'servo-drive' | 'blumotion';
+  /** Mire jó: ajtó, fiók, felnyíló. */
+  appliesTo: ('door' | 'drawer' | 'lift')[];
+  /** Fogantyú nélküli frontokhoz: a fogantyú kimarad a listából és a 3D-ből. */
+  handleless: boolean;
+  perDoor?: number;
+  perDrawer?: number;
+  perLift?: number;
+}
+
+/**
+ * Belső osztórendszer (AMBIA-LINE, ORGA-LINE) a fiókba: a tervező a fiók NL-je és belső
+ * szélessége szerint állítja össze a kereteket / tálcákat.
+ */
+export interface InsertSystem {
+  system: 'ambia-line' | 'orga-line';
+  /** Acél / fa / műanyag (a 3D színhez). */
+  design: 'steel' | 'wood' | 'plastic';
+  /** Keret / tálca magassága (mm). */
+  height: number;
+  /** Mely fiókrendszerekhez illik (DrawerSystem.system). */
+  fits: string[];
+}
+
+/** Pocketrendszer (REVEGO): az ajtók kinyitás után a korpusz oldala melletti pocketbe tolhatók. */
+export interface PocketSystem {
+  system: 'uno' | 'duo';
+  /** Pocket szélessége (mm), oldalanként. */
+  pocketWidth: number;
+  frontHeightMin: number;
+  frontHeightMax: number;
+  frontWidthMin: number;
+  frontWidthMax: number;
+  maxWeight: number;
+}
+
+/** 3D-ben megjeleníthető egyedi Blum tartozékok (egyedi tételként felvéve). */
+export type AccessoryModel = 'hanger' | 'cabloxx' | 'space-step' | 'connector' | 'blumotion-door';
+
 export interface HardwareChoice {
   hinge: string | null;
   slide: string | null;
+  /** Felnyíló a bukóajtókhoz (AVENTOS); null = egyszerű felső pántos bukóajtó. */
+  lift?: string | null;
+  /** Nyitástámogatás (TIP-ON, SERVO-DRIVE); null = nincs. */
+  motion?: string | null;
+  /** Belső osztó a fiókokba (AMBIA-LINE, ORGA-LINE); null = nincs. */
+  insert?: string | null;
+  /** Pocketrendszer az ajtókhoz (REVEGO); null = nincs. */
+  pocket?: string | null;
   shelfSupport: string | null;
+  /** Színváltozat (Blum színkód, pl. OG-M, NI) a fiókrendszerhez, pánthoz, felnyílóhoz, nyitástámogatáshoz. */
+  slideColor?: string | null;
+  /** Fiókmagasító változat (DrawerSystem.galleryOptions azonosítója). */
+  gallery?: string | null;
+  /** Fiók névleges hossza (NL, mm, szövegként); üres = a leghosszabb, ami befér. */
+  slideNl?: string | null;
+  hingeColor?: string | null;
+  liftColor?: string | null;
+  motionColor?: string | null;
   connector: string | null;
   handle: string | null;
   leg: string | null;
@@ -135,6 +246,43 @@ export interface Front {
    * Csak fiókoknál használt.
    */
   sizes?: (number | null)[];
+  /** Nyíló ajtónál a pántok száma ajtónként; üres = automatikus (Blum ajánlás: magasság + súly). */
+  hinges?: number;
+  /** A rekesz frontjain a fogantyú saját elhelyezése (üres = a szekrény beállítása). */
+  handlePlace?: HandlePlace;
+  /**
+   * Belső fiók ('drawers'): a fiók a korpuszon belül, egy ajtó (vagy bukó-, tolóajtó) mögött ül,
+   * a fiókelő a korpusz elülső éle mögé húzva. Nem számít takaró frontnak: a felette lévő ajtó megmarad.
+   */
+  inner?: boolean;
+  /** Belső fióknál kap-e fogantyút a belső elő (alapból nem: alulról / felülről nyúlva nyitható). */
+  innerHandle?: boolean;
+  /**
+   * Belső fiók elője: 'wood' = lapból (alap), 'metal' = a fiókrendszer gyári fém belső előlapja
+   * (Blum „Előlap nút nélkül” + előlaptartó készlet), ha a rendszernek van ilyen.
+   */
+  innerKind?: 'wood' | 'metal';
+}
+
+/**
+ * Fogantyú elhelyezése a fronton. A távolság a front megadott szélétől a fogantyú közepéig
+ * vagy a hozzá közelebbi széléig értendő (`ref`).
+ */
+export interface HandlePlace {
+  /** Irány: automatikus (oldalra nyíló ajtón függőleges, máshol vízszintes), vízszintes, függőleges. */
+  orient: 'auto' | 'h' | 'v';
+  /** Függőleges helyzet: középen, a felső vagy az alsó éltől mérve. */
+  vFrom: 'center' | 'top' | 'bottom';
+  vDist: number;
+  vRef: 'center' | 'edge';
+  /** Vízszintes helyzet: középen, a nyitó oldaltól, balról vagy jobbról mérve. */
+  hFrom: 'center' | 'open' | 'left' | 'right';
+  hDist: number;
+  hRef: 'center' | 'edge';
+  /** Furattávolság (mm); üres = a könyvtári fogantyú furatképe. */
+  spacing?: number;
+  /** Teljes hossz (mm); üres = furattáv + 2 × 18 mm. */
+  length?: number;
 }
 
 /**
@@ -161,6 +309,8 @@ export interface Construction {
   back: 'overlay' | 'groove' | 'inset';
   /** A horony / befelé tolt hátlap távolsága a korpusz hátsó élétől. */
   backInset: number;
+  /** Hátlap vastagsága mm-ben; üres/0 = a hátlap anyagának vastagsága. */
+  backThickness?: number;
   /** Horonymélység (csak horonyba tolt hátlapnál). */
   grooveDepth: number;
   /** Frontok: ráütődő (a korpusz elé) vagy közézáródó (a korpuszba). */
@@ -191,6 +341,20 @@ export interface DrawerRule {
   backRef: 'auto' | 'zone' | 'depth';
   backGap: number;
   depth: number;
+  /** Belső fiók: a belső fiókelő elülső síkja ennyivel a korpusz elülső éle (közézáródónál az ajtó) mögött (mm). */
+  innerSetback?: number;
+  /** Belső fiók: oldalhézag a belső fiókelő és a korpuszoldal (vagy a távtartó) között, oldalanként (mm). */
+  innerSideGap?: number;
+  /**
+   * Távtartó léc a belső fiók sínje alá, hogy a fiók elférjen a pánt és a nyitott ajtó mellett:
+   * auto = csak a pánt oldalán, és ott sem, ha a pánt beugrás nélküli (pl. CLIP top 155°);
+   * hinge = mindig a pánt oldalán; both = mindkét oldalon; none = soha.
+   */
+  innerSpacer?: 'auto' | 'hinge' | 'both' | 'none';
+  /** A távtartó léc vastagsága (mm); üres / 0 = a korpusz anyagának vastagsága. */
+  innerSpacerThickness?: number;
+  /** A távtartó léc magassága (mm, a fiók helyének aljától). */
+  innerSpacerHeight?: number;
 }
 
 /** Elnevezett szabálykészlet (Polyboard: Szabályok), amit a szekrények használnak. */
@@ -217,6 +381,11 @@ export interface Zone {
     children: Zone[];
     /** A gyerekzónák belső mérete mm-ben; null = automatikus (a maradék egyenlően oszlik). */
     sizes: (number | null)[];
+    /**
+     * Van-e osztóelem (válaszfal / fix polc) a részek között. false = nyitott felosztás: csak a
+     * frontok és a berendezés oszlik, lap nem kerül közé. Hiányzik = van (régi tervek).
+     */
+    divider?: boolean;
   };
   /** Állítható polcok száma (csak levélzónában). */
   shelves: number;
@@ -226,6 +395,11 @@ export interface Zone {
    */
   shelfPositions?: (number | null)[];
   front: Front;
+  /**
+   * Rekeszenként eltérő vasalat: ami itt meg van adva, az felülírja a szekrény (vagy a szülő
+   * rekesz) választását ebben a rekeszben és a részeiben. Hiányzó kulcs = örökölt.
+   */
+  hardware?: Partial<Record<Exclude<keyof HardwareChoice, 'extras'>, string | null>>;
 }
 
 export interface Cabinet {
@@ -256,6 +430,8 @@ export interface Cabinet {
     edge: string;
     /** Élzáró a frontokra. */
     frontEdge: string;
+    /** Belső fiókok előlapja (üres = a korpusz anyaga). */
+    innerFront?: string;
   };
   hardware: HardwareChoice;
   construction: Construction;
@@ -265,6 +441,23 @@ export interface Cabinet {
   root: Zone;
   /** Egyedi lapalakok (kontúr, kivágások) a lap stabil kulcsa szerint (Panel.key). */
   shapes?: Record<string, PanelShape>;
+  /** Fogantyú elhelyezése alapból (ajtókon és fiókokon külön), a rekeszek felülírhatják. */
+  handlePlace?: { door?: HandlePlace; drawer?: HandlePlace };
+  /** Laponként kézzel megadott élzárás (Panel.key → élzárt oldalak); ami nincs itt, az az alap szabály szerint. */
+  edges?: Record<string, PanelEdgeSide[]>;
+  /**
+   * Önálló bútorlap (nem szekrény): egyetlen lap a korpusz anyagából. A befoglaló méretből a
+   * lap vastagsága irányú méretet az anyag vastagsága adja.
+   */
+  board?: BoardSpec;
+}
+
+/** flat = vízszintes (polc, munkalap), upright = függőleges a faltól előre (oldallap, takaró), wall = függőleges a fal mentén (falburkolat, takaró). */
+export type BoardOrient = 'flat' | 'upright' | 'wall';
+export interface BoardSpec {
+  orient: BoardOrient;
+  /** Élzárás: elöl (a látható hosszú él), körbe, vagy nincs. */
+  banded: 'front' | 'all' | 'none';
 }
 
 /** Kivágás egy lapban (a lap síkjában, mm, a bal-alsó saroktól mérve a középpontig). */
@@ -404,7 +597,9 @@ export type PanelRole =
   | 'drawer-side'
   | 'drawer-back'
   | 'drawer-front-inner'
-  | 'drawer-bottom';
+  | 'drawer-bottom'
+  | 'spacer'
+  | 'board';
 
 /** Egy legyártandó lap. Helyzet és méret a korpusz koordinátarendszerében (mm). */
 export interface Panel {
@@ -429,10 +624,32 @@ export interface Panel {
   edgeId?: string;
   /** Mely fizikai élek kaptak élzárást (a szabásjegyzék feliratához). */
   bandedEdges?: PanelEdgeSide[];
+  /** A lap négy élének fizikai oldala: l = a hossz mentén futó két él, w = a szélesség mentén futó két él. */
+  edgeSides?: { l: [PanelEdgeSide, PanelEdgeSide]; w: [PanelEdgeSide, PanelEdgeSide] };
+  /** Az élzárás kézzel van megadva (Cabinet.edges). */
+  edgesCustom?: boolean;
   /** Ajtók: melyik oldalon van a pánt (a 3D nyitáshoz). */
   hinge?: 'left' | 'right' | 'top' | 'slide';
+  /** Nyíló ajtónál a kézzel megadott pántszám (üres = automatikus). */
+  hinges?: number;
+  /** Bukóajtónál a felnyíló típusa (a 3D mozgáshoz); HF-nél a két fél külön jelölve. */
+  lift?: LiftKind | 'hf-upper' | 'hf-lower';
   /** Tolóajtónál: mennyit csúszik nyitáskor (mm, előjeles). */
   slide?: number;
+  /** Fiók lapjainál: a fiók közös kulcsa (zóna#sorszám), az egyedi nyitáshoz. */
+  drawer?: string;
+  /** Belső fiók lapja (a belső fiókelő és a fiókdoboz): ajtó mögött, a korpuszon belül. */
+  inner?: boolean;
+  /**
+   * Gyári fém belső előlap (nem lapanyag: a szabáslistába és az élzárásba nem kerül, a vasalatlistában
+   * szerepel). `code`: a profil cikkszáma, `cut`: a méretre vágott hossz (mm).
+   */
+  metal?: { code: string; cut: number; holder?: string };
+  /**
+   * Oldalra nyíló ajtónál: a pántok ne kerüljenek ezekre a sávokra (a belső fiókok sínje és
+   * távtartója), a nyíló él mentén, az ajtó közepétől mérve (mm).
+   */
+  hingeAvoid?: [number, number][];
   /** Stabil kulcs (zóna + szerep + sorszám): ehhez kötődik az egyedi lapalak. */
   key: string;
   /** Egyedi alak, ha van. */
@@ -448,6 +665,8 @@ export interface ZoneBox {
   y1: number;
   /** Melyik oldalon határolja a korpusz külső lapja (és nem belső válaszfal/polc). */
   outer: { left: boolean; right: boolean; bottom: boolean; top: boolean };
+  /** Melyik oldalon szomszédos egy osztóelem nélküli (nyitott) felosztás másik részével. */
+  seam?: { left?: boolean; right?: boolean; bottom?: boolean; top?: boolean };
   depth: number;
   leaf: boolean;
   level: number;

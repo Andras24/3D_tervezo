@@ -84,9 +84,6 @@ function RoomProps({ room }: { room: Room }) {
           <ColorField label="Falak" value={room.wall} swatches={WALL_SWATCHES} onChange={(v) => v && setRoom({ wall: v })} />
           <ColorField label="Padló" value={room.floor} swatches={FLOOR_SWATCHES} onChange={(v) => v && setRoom({ floor: v })} />
         </div>
-        <label className="check">
-          <input type="checkbox" checked={room.showWalls} onChange={(e) => setRoom({ showWalls: e.target.checked })} /> Falak megjelenítése a 3D nézetben
-        </label>
       </Section>
       <Section title="Alaprajz">
         <div className="template-cards">

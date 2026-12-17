@@ -3,7 +3,7 @@ import { buildCutList, cutListCsv, materialsCsv } from '../model/cutlist';
 import { buildDrillList, buildHardwareList, drillListCsv } from '../model/hardware';
 import { usedLibrary } from '../model/normalize';
 import type { Project } from '../model/types';
-import { splitZone } from '../model/zones';
+import { splitZone, drawerStack, findZone, isCoveringFront, isDrawerStack, setInnerDrawers } from '../model/zones';
 import type { FrontType } from '../model/types';
 import { useStore } from '../store';
 
@@ -91,21 +91,43 @@ function target() {
 }
 
 /** Osztóelemek hozzáadása: a kijelölt (levél)zóna felosztása n részre. */
-export function addDividers(dir: 'v' | 'h', parts: number) {
+export function addDividers(dir: 'v' | 'h', parts: number, divider = false) {
   const t = target();
   if (!t) return;
-  t.st.updateZone(t.cab.id, t.zoneId, (z) => (z.split ? z : splitZone(z, dir, parts)), 'Zóna felosztása');
+  t.st.updateZone(t.cab.id, t.zoneId, (z) => (z.split ? z : splitZone(z, dir, parts, divider)), 'Zóna felosztása');
 }
 
 export function setFront(type: FrontType, count = 0) {
   const t = target();
   if (!t) return;
-  t.st.updateZone(
+  t.st.updateZoneFront(
     t.cab.id,
     t.zoneId,
-    (z) => ({ ...z, front: { type, count: type === 'drawers' ? Math.max(1, count || 3) : type === 'sliding' ? Math.max(2, count || 2) : 0 } }),
+    (z) => {
+      // Fiókok: a rekesz egyből külön fiókokra oszlik (osztóelem nélkül), így egyenként szerkeszthetők.
+      if (type === 'drawers' && (!z.split || isDrawerStack(z))) return drawerStack(z, Math.max(1, count || 3), false);
+      // Fiókoszlopból más front: a részek egy rekesszé olvadnak.
+      if (isDrawerStack(z)) return { ...z, split: undefined, front: { type, count: type === 'sliding' ? Math.max(2, count || 2) : 0 } };
+      return { ...z, front: { type, count: type === 'drawers' ? Math.max(1, count || 3) : type === 'sliding' ? Math.max(2, count || 2) : 0 } };
+    },
     'Front módosítása',
   );
+}
+
+/**
+ * Belső fiókok (ajtó mögé): ajtós rekeszben az ajtó megmarad és alul belső fiókos rész lesz,
+ * máshol a rekesz belső fiókoszlop lesz (a felette lévő közös ajtó megmarad).
+ */
+export function setInnerFront(count: number) {
+  const t = target();
+  if (!t) return;
+  const z = findZone(t.cab.root, t.zoneId);
+  if (!z) return;
+  if (isCoveringFront(z.front) && z.front.type !== 'drawers') {
+    t.st.updateZone(t.cab.id, t.zoneId, (x) => setInnerDrawers(x, count), 'Belső fiókok');
+    return;
+  }
+  t.st.updateZoneFront(t.cab.id, t.zoneId, (x) => drawerStack(isDrawerStack(x) ? x : { ...x, split: undefined }, Math.max(1, count), true), 'Belső fiókok');
 }
 
 export function changeShelves(delta: number) {

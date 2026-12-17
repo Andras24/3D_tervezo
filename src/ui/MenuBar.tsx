@@ -99,17 +99,19 @@ export function MenuBar({ onHelp }: { onHelp: () => void }) {
           { label: 'Ajtók és fiókok nyitva', shortcut: 'T', action: s.toggleDoors, checked: s.doorsOpen },
           { label: 'Frontok elrejtése', action: s.toggleFronts, checked: s.frontsHidden },
           { label: 'Méretek', shortcut: 'M', action: s.toggleDims, checked: s.showDims },
+          { label: 'Vasalatok 3D-ben', action: s.toggleHardware, checked: s.showHardware },
+          { label: 'Átlátszó frontok', action: () => s.setHwXray(s.showHardware && s.hwXray === 'all' ? 'off' : 'all'), checked: s.showHardware && s.hwXray === 'all' },
           { label: 'Robbantott nézet', shortcut: 'E', action: s.toggleExploded, checked: s.exploded },
           { label: 'Mágneses illesztés', shortcut: 'G', action: s.toggleMagnet, checked: s.magnet },
           {
-            label: 'Falak',
+            label: 'Falak megjelenítése',
             action: () => s.commit((p) => ({ ...p, room: { ...p.room, showWalls: !p.room.showWalls } }), 'Falak megjelenítése'),
             checked: s.project.room.showWalls,
           },
           { kind: 'sep' },
           {
             kind: 'sub',
-            label: 'Ablakok',
+            label: 'Panelek',
             items: [
               { label: 'Projekt / szekrény fa', action: () => s.toggleDock('tree'), checked: s.docks.tree },
               { label: 'Tulajdonságok', action: () => s.toggleDock('inspector'), checked: s.docks.inspector },
@@ -161,7 +163,7 @@ export function MenuBar({ onHelp }: { onHelp: () => void }) {
         const s = st.getState();
         return [
           { label: 'Anyag- és vasalatkönyvtár…', action: () => s.setLibraryOpen(true) },
-          { label: 'Szabályok (szabálykészletek)…', action: () => s.setConstructionOpen(true) },
+          { label: 'Szabályok: alapértelmezések új szekrényekhez…', action: () => s.setConstructionOpen(true) },
           { label: 'Helyiség és projekt adatai', action: () => (s.exitCabinet(), s.selectCabinet(null)) },
           { label: 'Helyiség szerkesztése (falak, nyílások)…', action: () => s.enterRoom() },
         ];

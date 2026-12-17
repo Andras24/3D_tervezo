@@ -133,7 +133,15 @@ function CameraRig() {
   const projection = useStore((s) => s.projection);
   const camera = useThree((s) => s.camera);
   const size = useThree((s) => s.size);
-  const controls = useThree((s) => s.controls) as unknown as { target: THREE.Vector3; update: () => void } | null;
+  const controls = useThree((s) => s.controls) as unknown as { target: THREE.Vector3; update: () => void; addEventListener?: (t: string, f: () => void) => void; removeEventListener?: (t: string, f: () => void) => void } | null;
+  /** A felhasználó kézzel forgatott / nagyított: ilyenkor az ablakméretezés nem igazít újra. */
+  const userMoved = useRef(false);
+  useEffect(() => {
+    if (!controls?.addEventListener) return;
+    const onStart = () => (userMoved.current = true);
+    controls.addEventListener('start', onStart);
+    return () => controls.removeEventListener?.('start', onStart);
+  }, [controls]);
 
   const apply = (dirOverride: THREE.Vector3 | null) => {
     if (!controls) return;
@@ -169,13 +177,15 @@ function CameraRig() {
     controls.target.copy(center);
     controls.update();
     fitted.current = { pos: camera.position.clone(), zoom: orthoZoom(camera) };
+    userMoved.current = false;
   };
 
-  // Igazítás a gombra (fitTick), és ablakméretezéskor magától is: a szűk ablakban
-  // a terv így nem csúszik ki a képből. Induláskor a kamera alapállása marad.
+  // Igazítás induláskor, a gombra (fitTick), és ablakméretezéskor magától is: a szűk ablakban
+  // a terv így nem csúszik ki a képből.
   // Ha a felhasználó kézzel állította a kamerát (forgatás, nagyítás), a méretezés
   // nem állítja vissza: csak az F gomb (vagy más igazítás) igazít újra.
   const lastSize = useRef('');
+  const inited = useRef(false);
   const fitted = useRef<{ pos: THREE.Vector3; zoom: number } | null>(null);
   useEffect(() => {
     if (!size.width || !size.height) return;
@@ -183,8 +193,12 @@ function CameraRig() {
     const previous = lastSize.current;
     lastSize.current = key;
     const f = fitted.current;
-    const moved = !!f && (f.pos.distanceTo(camera.position) > 1e-3 || Math.abs(f.zoom - orthoZoom(camera)) > 1e-3);
-    if (fitTick || (previous && previous !== key && !moved)) apply(null);
+    void f;
+    const moved = userMoved.current;
+    // Induláskor is középre igazít (a terv a kép közepén, teljes egészében látszik).
+    const first = !inited.current && !!controls;
+    if (first) inited.current = true;
+    if (first || fitTick || (previous && previous !== key && !moved)) apply(null);
   }, [fitTick, projection, controls, size.width, size.height]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {

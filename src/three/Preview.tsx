@@ -108,7 +108,7 @@ function Redraw({ deps }: { deps: unknown[] }) {
 function PreviewCabinet({ cab, materials, highlight, hideFronts, placed }: { cab: Cabinet; materials: Material[]; highlight?: PanelRole[]; hideFronts?: boolean; placed?: boolean }) {
   const hardware = useStore((s) => s.hardware);
   const geo = useMemo(() => buildCabinet(cab, materials, hardware), [cab, materials, hardware]);
-  const panels = hideFronts ? geo.panels.filter((p) => !FRONT_ROLES.includes(p.role)) : geo.panels;
+  const panels = hideFronts ? geo.panels.filter((p) => p.inner || !FRONT_ROLES.includes(p.role)) : geo.panels;
   const pos: [number, number, number] = placed ? [cab.x * MM, (cab.y ?? 0) * MM, cab.z * MM] : [0, 0, 0];
   return (
     <group position={pos} rotation={[0, placed ? (-cab.rotation * Math.PI) / 180 : 0, 0]}>

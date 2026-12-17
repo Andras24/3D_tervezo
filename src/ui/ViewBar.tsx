@@ -2,7 +2,7 @@ import { useMemo, type ReactNode } from 'react';
 import { buildCutList } from '../model/cutlist';
 import { buildHardwareList } from '../model/hardware';
 import { costTotals } from '../model/cutlist';
-import { findZone, zonePath } from '../model/zones';
+import { findZone, zoneName } from '../model/zones';
 import { useStore, type ViewPreset } from '../store';
 import { screenshot } from './actions';
 import { Icon } from './icons';
@@ -61,8 +61,27 @@ export function ViewBar() {
       </div>
       <div className="viewbar top-right">
         <div className="vb-group">
-          <VBtn title="Ajtók és fiókok nyitása (T)" on={s.doorsOpen} onClick={s.toggleDoors}>
+          {/* Feliratos gombok: a leggyakoribb három kapcsoló névvel is látszik. */}
+          <button className={`vb-btn vb-lab ${s.doorsOpen ? 'on' : ''}`} title="Ajtók és fiókok nyitása / zárása (T)" onClick={s.toggleDoors}>
             <Icon.door />
+            <span>{s.doorsOpen ? 'Zár' : 'Nyit'}</span>
+          </button>
+          <button className={`vb-btn vb-lab ${s.showHardware ? 'on' : ''}`} title="Vasalatok (pántok, sínek, fiókkávák) megjelenítése a 3D nézetben" onClick={s.toggleHardware}>
+            <Icon.hinge />
+            <span>Vasalat</span>
+          </button>
+          <button
+            className={`vb-btn vb-lab ${s.showHardware && s.hwXray === 'all' ? 'on' : ''}`}
+            title="Átlátszó front: a frontok áttetszők, így csukott ajtónál és fióknál is látszik, ami mögöttük van"
+            onClick={() => s.setHwXray(s.showHardware && s.hwXray === 'all' ? 'off' : 'all')}
+          >
+            <Icon.xray />
+            <span>Átlátszó</span>
+          </button>
+        </div>
+        <div className="vb-group">
+          <VBtn title="Falak megjelenítése" on={s.project.room.showWalls} onClick={() => s.commit((p) => ({ ...p, room: { ...p.room, showWalls: !p.room.showWalls } }), 'Falak megjelenítése')}>
+            <Icon.room />
           </VBtn>
           <VBtn title="Frontok elrejtése" on={s.frontsHidden} onClick={s.toggleFronts}>
             <Icon.eye />
@@ -130,8 +149,7 @@ export function StatusBar() {
   if (cab) {
     sel = cab.name;
     if (zoneId && findZone(cab.root, zoneId)) {
-      const depth = zonePath(cab.root, zoneId).length - 1;
-      sel += depth === 0 ? ' › belső tér' : ` › zóna (${depth}. szint)`;
+      sel += ` › ${zoneName(cab.root, zoneId)}`;
     }
   }
   return (
@@ -139,7 +157,10 @@ export function StatusBar() {
       <span className="sb-mode">{mode === 'cabinet' ? 'Szekrény szerkesztő' : mode === 'room' ? 'Helyiség' : 'Projekt'}</span>
       <span>{sel}</span>
       <span className="spacer" />
-      <span>{scopeProject.cabinets.length} szekrény</span>
+      <span>
+        {scopeProject.cabinets.filter((c) => !c.board).length} szekrény
+        {scopeProject.cabinets.some((c) => c.board) ? ` · ${scopeProject.cabinets.filter((c) => c.board).length} külön lap` : ''}
+      </span>
       <span>{cut.panelCount} lap</span>
       <span>{area.toLocaleString('hu-HU', { maximumFractionDigits: 2 })} m²</span>
       <span>{Math.round(cut.edgeMeters * 10) / 10} fm élzáró</span>

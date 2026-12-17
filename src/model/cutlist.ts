@@ -179,6 +179,7 @@ export function buildCutList(project: Project, mats: Material[], hardware?: Hard
   for (const cab of project.cabinets) {
     const { panels } = buildCabinet(cab, mats, hardware);
     for (const p of panels) {
+      if (p.metal) continue; // gyári fém belső előlap: vasalat, nem lap
       const name = baseName(p);
       const m = materialById(mats, p.materialId);
       const edge = p.edgeId ? mats.find((x) => x.id === p.edgeId) ?? null : null;

@@ -74,13 +74,6 @@ export const api = {
   customers: (q: string) => call<{ customers: { id: number; name: string }[] }>(`customers.php?q=${encodeURIComponent(q)}`),
 };
 
-export interface CrmFitting {
-  id: number;
-  name: string;
-  unit: string;
-  type_name: string;
-}
-
 export const libraryApi = {
   load: () => call<{ materials: Material[]; hardware: Hardware[] }>('library.php'),
   seed: (materials: Material[], hardware: Hardware[]) =>
@@ -89,7 +82,6 @@ export const libraryApi = {
   saveHardware: (h: Hardware) => call<{ ok: true }>('library.php?type=hardware', { method: 'POST', body: JSON.stringify(h) }),
   remove: (type: 'material' | 'hardware', id: string) =>
     call<{ ok: true }>(`library.php?type=${type}&id=${encodeURIComponent(id)}`, { method: 'DELETE' }),
-  crmFittings: () => call<{ fittings: CrmFitting[] }>('crm_fittings.php'),
   uploadTexture: async (blob: Blob): Promise<string> => {
     const fd = new FormData();
     fd.append('file', blob, 'texture.jpg');

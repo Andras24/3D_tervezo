@@ -4,7 +4,7 @@ import { buildCabinet } from '../src/model/geometry';
 import { buildCutList } from '../src/model/cutlist';
 import { placement } from '../src/model/placement';
 import { cutoutPoints, isShaped, nearestEdge, outlineFor, panelPlane, shapeWarnings } from '../src/model/shape';
-import { splitZone } from '../src/model/zones';
+import { splitZone, setZoneFront } from '../src/model/zones';
 
 const M = DEFAULT_MATERIALS;
 
@@ -28,7 +28,7 @@ describe('polc / válaszfal berajzolása', () => {
     const c = newCabinet({ height: 1200 });
     const box = buildCabinet(c, M).zones.find((q) => q.zoneId === c.root.id)!;
     const pl = placement(box, 'h', box.y0 + 400, 18);
-    const sp = splitZone(c.root, 'h', 2);
+    const sp = splitZone(c.root, 'h', 2, true);
     c.root = { ...sp, split: { ...sp.split!, sizes: [pl.first, null] } };
     const g = buildCabinet(c, M);
     const fixed = g.panels.find((p) => p.role === 'fixed-shelf')!;
@@ -61,7 +61,9 @@ describe('lapalak', () => {
   });
   it('az alakos lap külön sor a szabásjegyzékben', () => {
     const c = newCabinet({ width: 1000 });
-    c.root = splitZone(c.root, 'v', 2);
+    c.root = splitZone(c.root, 'v', 2, true);
+    c.root = setZoneFront(c.root, c.root.split!.children[0].id, (z) => ({ ...z, front: { type: 'door-left', count: 0 } }));
+    c.root = setZoneFront(c.root, c.root.split!.children[1].id, (z) => ({ ...z, front: { type: 'door-right', count: 0 } }));
     const doors = buildCabinet(c, M).panels.filter((p) => p.role === 'door');
     expect(doors).toHaveLength(2);
     c.shapes = { [doors[0].key]: { baseU: 1, baseV: 1, outline: null, cutouts: [{ id: 'x', type: 'circle', x: 100, y: 100, w: 35, h: 35, r: 0 }] } };

@@ -1,3 +1,4 @@
+import { isDrawerStack, isInnerHost, partNumber, visualOrder, isInnerStack } from '../model/zones';
 import { useState } from 'react';
 import type { Cabinet, Zone } from '../model/types';
 import { zoneLabel } from '../model/zones';
@@ -62,13 +63,13 @@ function CabinetNode({ cab, expanded }: { cab: Cabinet; expanded: boolean }) {
         onClick={() => selectCabinet(cab.id)}
         onDoubleClick={() => mode === 'project' && enter(cab.id)}
       >
-        <Icon.cabinet />
+        {cab.board ? <Icon.sheets /> : <Icon.cabinet />}
         <span className="t-name">{cab.name}</span>
         <span className="t-meta">
           {cab.width}×{cab.height}×{cab.depth}
         </span>
       </button>
-      {expanded && (
+      {expanded && !cab.board && (
         <div className="tree-children">
           <ZoneNode cab={cab} zone={cab.root} label="Belső tér" depth={1} num="" />
         </div>
@@ -85,8 +86,11 @@ function ZoneNode({ cab, zone, label, depth, num }: { cab: Cabinet; zone: Zone; 
   const mode = useStore((s) => s.editorMode);
   const kids = zone.split?.children ?? [];
   // A rész sorszáma a szülő sorszámával együtt: 1., 2., majd 2.1, 2.2 – így két ágon sem ismétlődik.
-  const partNum = (i: number) => (num ? `${num}.${i + 1}` : `${i + 1}`);
-  const partName = (i: number) => `${partNum(i)}. rész ${zone.split?.dir === 'v' ? 'balról' : 'alulról'}`;
+  // Egymás fölötti részek felülről lefelé, mint a 3D-ben.
+  const partNum = (i: number) => (num ? `${num}.${partNumber(zone, i)}` : `${partNumber(zone, i)}`);
+  const stack = isDrawerStack(zone);
+  const host = isInnerHost(zone);
+  const partName = (i: number) => (host ? `${partNum(i)}. ${isInnerStack(kids[i]) ? (isDrawerStack(kids[i]) ? 'belső fiókok' : 'belső fiók') : 'a fiók doboza'}` : stack ? `${partNum(i)}. ${isInnerStack(zone) ? 'belső fiók' : 'fiók'} felülről` : `${partNum(i)}. rész ${zone.split?.dir === 'v' ? 'balról' : 'felülről'}`);
   return (
     <div className="tree-node">
       <div className="tree-line" style={{ paddingLeft: depth * 12 }}>
@@ -102,13 +106,13 @@ function ZoneNode({ cab, zone, label, depth, num }: { cab: Cabinet; zone: Zone; 
           onClick={() => selectZone(cab.id, zone.id)}
           onDoubleClick={() => mode === 'project' && enter(cab.id)}
         >
-          {zone.split ? zone.split.dir === 'v' ? <Icon.dividerV /> : <Icon.dividerH /> : <Icon.zone />}
+          {stack ? <Icon.drawer /> : zone.split ? zone.split.dir === 'v' ? <Icon.dividerV /> : <Icon.dividerH /> : <Icon.zone />}
           <span className="t-name">{label}</span>
           <span className="t-meta">{zoneLabel(zone)}</span>
         </button>
       </div>
       {open &&
-        kids.map((k, i) => <ZoneNode key={k.id} cab={cab} zone={k} label={partName(i)} depth={depth + 1} num={partNum(i)} />)}
+        visualOrder(kids, zone.split?.dir === 'h').map(({ item: k, index: i }) => <ZoneNode key={k.id} cab={cab} zone={k} label={partName(i)} depth={depth + 1} num={partNum(i)} />)}
     </div>
   );
 }

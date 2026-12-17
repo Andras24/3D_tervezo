@@ -1,4 +1,6 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { Children, createContext, isValidElement, useContext, useEffect, useRef, useState, type ReactElement, type ReactNode } from 'react';
+import type { PanelRole } from '../model/types';
+import { useStore } from '../store';
 
 /** Számmező, ami Enterre vagy fókuszvesztéskor ment (nem minden billentyűre). */
 export function NumberField({
@@ -82,6 +84,10 @@ export function TextField({ label, value, onChange }: { label?: string; value: s
   );
 }
 
+/**
+ * Listás választó. Mindenhol kereshető (SearchSelect): gépelésre szűr, nyilakkal és Enterrel is
+ * választható.
+ */
 export function SelectField<T extends string>({
   label,
   value,
@@ -90,21 +96,10 @@ export function SelectField<T extends string>({
 }: {
   label?: string;
   value: T;
-  options: { value: T; label: string }[];
+  options: { value: T; label: string; hint?: string; swatch?: string }[];
   onChange: (v: T) => void;
 }) {
-  return (
-    <label className="field">
-      {label && <span className="field-label">{label}</span>}
-      <select value={value} onChange={(e) => onChange(e.target.value as T)}>
-        {options.map((o) => (
-          <option key={o.value} value={o.value}>
-            {o.label}
-          </option>
-        ))}
-      </select>
-    </label>
-  );
+  return <SearchSelect label={label} value={value} options={options} onChange={(v) => onChange(v as T)} />;
 }
 
 /** Kis- és nagybetű, valamint ékezet nélküli alak a kereséshez („Pánt” → „pant”). */
@@ -126,6 +121,8 @@ export interface SearchOption {
   label: string;
   /** Halvány kiegészítő szöveg (pl. cikkszám, kategória); a keresés ebben is talál. */
   hint?: string;
+  /** Színminta (CSS háttér: szín vagy textúra), pl. anyagoknál. */
+  swatch?: string;
 }
 
 /**
@@ -163,8 +160,9 @@ export function SearchSelect({
   };
 
   return (
-    <label className="field search-select">
+    <label className={`field search-select ${selected?.swatch ? 'has-sw' : ''}`}>
       {label && <span className="field-label">{label}</span>}
+      {selected?.swatch && !open && <span className="ss-sw ss-sw-in" style={{ background: selected.swatch }} />}
       <input
         type="text"
         role="combobox"
@@ -216,7 +214,10 @@ export function SearchSelect({
               }}
               onMouseEnter={() => setActive(i)}
             >
-              <span>{o.label}</span>
+              <span>
+                {o.swatch && <span className="ss-sw" style={{ background: o.swatch }} />}
+                {o.label}
+              </span>
               {o.hint && <small>{o.hint}</small>}
             </li>
           ))}
@@ -279,30 +280,72 @@ export function Section({
   actions,
   icon,
   hint,
+  summary,
+  roles,
+  zoneId,
 }: {
   title: string;
+  /** Fülként (SectionTabs) a rövid felirat; alapból a cím. */
+  tab?: string;
   children: ReactNode;
   actions?: ReactNode;
   icon?: ReactNode;
   hint?: string;
+  /** Becsukott szakasz fejlécében: a jelenlegi érték röviden (pl. „Ráütődő · 3 mm”). */
+  summary?: string;
+  /** Ezek a lapok kiemelődnek a 3D-ben, amíg az egér a szakasz fölött van. */
+  roles?: PanelRole[];
+  /** A kiemelés csak ebben a rekeszben (és részeiben). */
+  zoneId?: string | null;
 }) {
-  const [open, setOpen] = useState(() => !collapsed.has(title));
+  const [open, setOpen] = useState(() => opened.has(title));
+  const [flash, setFlash] = useState(false);
+  const ref = useRef<HTMLElement>(null);
+  const focus = useStore((s) => (s.sectionFocus?.title === title ? s.sectionFocus.tick : 0));
+  // 3D-ben lapra kattintva: a szakasz kinyílik, odagördül és felvillan.
+  useEffect(() => {
+    if (!focus || (handledFocus.get(title) ?? 0) >= focus) return;
+    handledFocus.set(title, focus);
+    opened.add(title);
+    setOpen(true);
+    setFlash(true);
+    requestAnimationFrame(() => ref.current?.scrollIntoView({ block: 'nearest', behavior: 'smooth' }));
+    const tm = setTimeout(() => setFlash(false), 1200);
+    return () => clearTimeout(tm);
+  }, [focus, title]);
+  const hoverProps = useRoleHover(roles, zoneId);
+  const tabbed = useContext(TabsCtx);
+  if (tabbed) {
+    // Fülön belül: nincs összecsukás, a szakasz mindig nyitva, fejlécében a cím és a rövid leírás.
+    return (
+      <section ref={ref} className={`panel-section tabbed ${flash ? 'flash' : ''}`} {...hoverProps}>
+        <header>
+          <span className="sec-titles">
+            <h3>{title}</h3>
+            {hint && <small>{hint}</small>}
+          </span>
+          {actions}
+        </header>
+        <div className="sec-body">{children}</div>
+      </section>
+    );
+  }
   return (
-    <section className={`panel-section ${open ? '' : 'closed'}`}>
+    <section ref={ref} className={`panel-section ${open ? '' : 'closed'} ${flash ? 'flash' : ''}`} {...hoverProps}>
       <header>
         <button
           className="sec-toggle"
           aria-expanded={open}
           onClick={() => {
-            if (open) collapsed.add(title);
-            else collapsed.delete(title);
+            if (open) opened.delete(title);
+            else opened.add(title);
             setOpen(!open);
           }}
         >
           {icon && <span className="sec-icon">{icon}</span>}
           <span className="sec-titles">
             <h3>{title}</h3>
-            {hint && <small>{hint}</small>}
+            {!open && summary ? <small className="sec-summary">{summary}</small> : hint && <small>{hint}</small>}
           </span>
           <span className="sec-chev">
             <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round">
@@ -317,6 +360,40 @@ export function Section({
   );
 }
 
+/**
+ * Egér a beállítás fölött → a kiválasztott szekrény érintett lapjai kiemelődnek a 3D-ben.
+ * A legbelső (legpontosabb) elem nyer: a belső elem a saját lapjait mutatja, kilépéskor a külsőét.
+ */
+export function useRoleHover(roles?: PanelRole[], zoneId?: string | null) {
+  if (!roles?.length) return {};
+  const set = (on: boolean) => () => {
+    const st = useStore.getState();
+    const cab = st.selectedCabinetId;
+    if (!cab) return;
+    if (on) st.setRoleHover({ cabinetId: cab, roles, zoneId });
+    else st.setRoleHover(null);
+  };
+  return {
+    onMouseOver: (e: React.MouseEvent) => {
+      // csak a legbelső kiemelő elem állítson
+      if ((e.target as HTMLElement).closest('[data-hl]') !== e.currentTarget) return;
+      set(true)();
+    },
+    onMouseLeave: set(false),
+    'data-hl': '1',
+  };
+}
+
+/** Kiemelő burok egy-egy mezőhöz vagy mezőcsoporthoz (pl. „Front” anyag → a frontok világítanak). */
+export function HoverRoles({ roles, zoneId, children, className }: { roles: PanelRole[]; zoneId?: string | null; children: ReactNode; className?: string }) {
+  const p = useRoleHover(roles, zoneId);
+  return (
+    <div className={`hl-wrap ${className ?? ''}`} {...p}>
+      {children}
+    </div>
+  );
+}
+
 /** Alcím a tulajdonságcsoporton belül: összetartozó mezők kis egysége. */
 export function SubGroup({ title, children }: { title: string; children: ReactNode }) {
   return (
@@ -327,4 +404,81 @@ export function SubGroup({ title, children }: { title: string; children: ReactNo
   );
 }
 /** A becsukott csoportok a munkamenet alatt megmaradnak (kijelölés váltásakor is). */
-const collapsed = new Set<string>();
+/** Alapból minden fül csukva; amit a felhasználó kinyit, az a munkamenet alatt nyitva marad. */
+const opened = new Set<string>();
+/** Melyik fókuszkérést kezelte már a szakasz (újracsatoláskor ne villanjon fel újra). */
+const handledFocus = new Map<string, number>();
+
+const TabsCtx = createContext(false);
+/** Melyik fül volt nyitva csoportonként (a kijelölés váltásakor is megmarad). */
+const activeTabs = new Map<string, string>();
+
+type SecProps = { title: string; tab?: string; icon?: ReactNode; summary?: string; hint?: string };
+
+/**
+ * A Tulajdonságok szakaszai fülekként: felül ikonos fülsor, alatta csak a kiválasztott szakasz.
+ * A gyerek <Section>-ök címe a fül azonosítója; a `focusSection(cím)` a megfelelő fülre vált.
+ */
+export function SectionTabs({ id, children, prefer, preferKey }: { id: string; children: ReactNode; /** Erre a fülre vált, amikor a `preferKey` (pl. a kijelölt rekesz) megváltozik. */ prefer?: string; preferKey?: string }) {
+  const items = Children.toArray(children).filter((c): c is ReactElement<SecProps> => isValidElement(c) && typeof (c.props as SecProps).title === 'string');
+  const titles = items.map((i) => i.props.title);
+  const [active, setActive] = useState(() => (prefer && titles.includes(prefer) ? prefer : (activeTabs.get(id) ?? titles[0])));
+  const focus = useStore((s) => s.sectionFocus);
+  // Okos fül: másik rekesz kijelölésekor a hozzá illő fül nyílik (a kifejezett ugrás – 3D kattintás, kereső – felülírja).
+  const [seenKey, setSeenKey] = useState<string | undefined>(undefined);
+  if (preferKey !== seenKey) {
+    setSeenKey(preferKey);
+    if (prefer && titles.includes(prefer)) {
+      setActive(prefer);
+      activeTabs.set(id, prefer);
+    }
+  }
+  useEffect(() => {
+    if (focus && titles.includes(focus.title)) {
+      setActive(focus.title);
+      activeTabs.set(id, focus.title);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [focus?.tick]);
+  const cur = titles.includes(active) ? active : titles[0];
+  const pick = (t: string) => {
+    setActive(t);
+    activeTabs.set(id, t);
+  };
+  return (
+    <div className="section-tabs">
+      <div className="st-strip" role="tablist">
+        {items.map((it) => {
+          const p = it.props;
+          return (
+            <button
+              key={p.title}
+              role="tab"
+              aria-selected={p.title === cur}
+              className={p.title === cur ? 'on' : ''}
+              onClick={() => pick(p.title)}
+              title={`${p.title}${p.summary ? `: ${p.summary}` : p.hint ? `: ${p.hint}` : ''}`}
+            >
+              {p.icon && <span className="st-ico">{p.icon}</span>}
+              <span className="st-label">{p.tab ?? p.title}</span>
+            </button>
+          );
+        })}
+      </div>
+      <TabsCtx.Provider value={true}>{items.find((i) => i.props.title === cur)}</TabsCtx.Provider>
+    </div>
+  );
+}
+
+/** Kis, szegmentált alfülek egy szakaszon belül (pl. Felépítés: Korpusz, Hátlap, Frontok…). */
+export function SubTabs<T extends string>({ value, onChange, options }: { value: T; onChange: (v: T) => void; options: { value: T; label: string; hint?: string }[] }) {
+  return (
+    <div className="sub-tabs" role="tablist">
+      {options.map((o) => (
+        <button key={o.value} role="tab" aria-selected={o.value === value} className={o.value === value ? 'on' : ''} title={o.hint} onClick={() => onChange(o.value)}>
+          {o.label}
+        </button>
+      ))}
+    </div>
+  );
+}

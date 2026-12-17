@@ -1,16 +1,18 @@
 import { useMemo, useState, type ReactNode } from 'react';
 import { cloneConstruction, DEFAULT_CONSTRUCTION, newCabinet, newZone, sameConstruction, uid } from '../model/defaults';
-import type { Cabinet, Construction, PanelRole, RuleSet } from '../model/types';
+import type { Cabinet, Construction, PanelRole, RuleSet, Zone } from '../model/types';
+import { setInnerDrawers } from '../model/zones';
+import { InnerTopView } from './InnerDrawers';
 import { Preview } from '../three/Preview';
 import { useStore, type ViewPreset } from '../store';
-import { NumberField, SelectField } from './controls';
+import { NumberField, SelectField, SubTabs } from './controls';
 import { Icon } from './icons';
 
 /**
  * Rész szabályok (Polyboard: Szabályok → Rész szabályok). Mindegyikhez tartozik egy
  * kiemelés: az előnézetben azok a lapok világítanak, amikre a szabály hat.
  */
-export type RulePart = 'carcass' | 'back' | 'interior' | 'fronts' | 'drawer' | 'edges';
+export type RulePart = 'carcass' | 'back' | 'interior' | 'fronts' | 'drawer' | 'inner' | 'edges';
 
 export const RULE_PARTS: { key: RulePart; label: string; hint: string; roles: PanelRole[]; hideFronts?: boolean; view?: ViewPreset }[] = [
   { key: 'carcass', label: 'Szekrény korpusz', hint: 'tető, fenék, lábazat: közé, alá, ráfekvő', roles: ['side', 'top', 'bottom', 'rail', 'plinth'], hideFronts: true },
@@ -18,13 +20,15 @@ export const RULE_PARTS: { key: RulePart; label: string; hint: string; roles: Pa
   { key: 'interior', label: 'Polcok és osztóelemek', hint: 'visszaállás a front síkjától', roles: ['shelf', 'fixed-shelf', 'divider'], hideFronts: true },
   { key: 'fronts', label: 'Ajtók és hézagok', hint: 'ráütődő / közézáródó, hézagok', roles: ['door', 'drawer-front'] },
   { key: 'drawer', label: 'Fiókok', hint: 'fiókdoboz a zónához képest', roles: ['drawer-side', 'drawer-back', 'drawer-front-inner', 'drawer-bottom'], hideFronts: true },
+  { key: 'inner', label: 'Belső fiók', hint: 'ajtó mögötti fiók: behúzás, távtartó a pánt mellett', roles: ['drawer-front', 'spacer'], hideFronts: true, view: 'front' },
   { key: 'edges', label: 'Élzárási stílus', hint: 'mely élek kapnak élzárót', roles: ['side', 'top', 'bottom', 'fixed-shelf', 'divider', 'shelf'], hideFronts: true },
 ];
 
 /** Mintaszekrény a szabályok szemléltetéséhez: bal oldalt fiókok, jobb oldalt polcok fix polccal és ajtóval. */
 export function sampleCabinet(c: Construction, base?: Cabinet): Cabinet {
   const drawers = { ...newZone(), front: { type: 'drawers' as const, count: 3 } };
-  const lower = { ...newZone(), shelves: 1, front: { type: 'door-right' as const, count: 0 } };
+  // Az alsó ajtó mögött egy belső fiók (a „Belső fiók” szabályhoz).
+  const lower = setInnerDrawers({ ...newZone(), shelves: 1, front: { type: 'door-right' as const, count: 0 } }, 1, 150);
   const upper = { ...newZone(), shelves: 0, front: { type: 'door-right' as const, count: 0 } };
   const right = { ...newZone(), split: { dir: 'h' as const, children: [lower, upper], sizes: [null, null] } };
   return newCabinet({
@@ -70,6 +74,20 @@ function explain(part: RulePart, c: Construction): string {
       const back = d.backRef === 'auto' ? 'a mélység a csúszóhosszra kerekítve (50 mm-es lépés)' : d.backRef === 'zone' ? `a zóna hátuljától ${d.backGap} mm-re ér` : `${d.depth} mm mély`;
       return `A fiókdoboz oldalanként ${d.sideGap} mm-rel keskenyebb (csúszó), alul ${d.bottomGap} mm hézaggal, ${top}; ${back}.`;
     }
+    case 'inner': {
+      const d = c.drawer;
+      const sp = d.innerSpacer ?? 'auto';
+      const spt = d.innerSpacerThickness ? `${d.innerSpacerThickness} mm-es` : 'korpuszvastag';
+      const spText =
+        sp === 'none'
+          ? 'Távtartó nincs.'
+          : sp === 'both'
+            ? `Mindkét oldalon ${spt} távtartó léc.`
+            : sp === 'hinge'
+              ? `A pánt oldalán ${spt} távtartó léc.`
+              : `A pánt oldalán ${spt} távtartó léc (beugrás nélküli pántnál nem kell).`;
+      return `A belső fiók elője ${d.innerSetback ?? 3} mm-rel a korpusz elülső éle mögött, oldalanként ${d.innerSideGap ?? 2} mm hézaggal. ${spText} A pántok automatikusan kikerülik a belső fiókok sínjét.`;
+    }
     case 'edges':
       return c.carcassEdges === 'all' ? 'A korpuszlapok minden élét élzáró fedi.' : 'A korpuszlapoknak csak az elülső (látható) éle kap élzárót.';
   }
@@ -83,7 +101,7 @@ export function RulePreview({ value, part, cab, height = 260 }: { value: Constru
   return (
     <figure className="rule-preview">
       <div className="rp-canvas" style={{ height }}>
-        <Preview cabinets={[sample]} materials={materials} view={info.view ?? 'iso'} orbit highlight={info.roles} hideFronts={info.hideFronts} />
+        <Preview cabinets={[sample]} materials={materials} view={info.view ?? 'iso'} highlight={info.roles} hideFronts={info.hideFronts} />
         <span className="rp-tag">{info.label}</span>
       </div>
       <figcaption>{explain(part, value)}</figcaption>
@@ -101,11 +119,43 @@ function Group({ part, focus, title, children }: { part: RulePart; focus?: (p: R
 }
 
 /** Szerkezeti szabályok szerkesztője. `only` esetén csak egy rész szabályt mutat (a Szabályok ablakban). */
-export function ConstructionEditor({ value, onChange, only, onFocusPart }: { value: Construction; onChange: (c: Construction) => void; only?: RulePart; onFocusPart?: (p: RulePart) => void }) {
+/** Mi van a szekrényben: ami nincs benne, annak a beállítása nem jelenik meg (pl. tolóajtó átfedés ajtónál). */
+export interface CabFeatures {
+  doors: boolean;
+  sliding: boolean;
+  drawers: boolean;
+  /** Van belső (ajtó mögötti) fiók. */
+  innerDrawers: boolean;
+  shelves: boolean;
+  fixed: boolean;
+  /** A hátlap anyagának saját vastagsága (mm). */
+  backMatT: number;
+  hasBack: boolean;
+}
+
+export function cabFeatures(cab: Cabinet, backMatT: number): CabFeatures {
+  const f: CabFeatures = { doors: false, sliding: false, drawers: false, innerDrawers: false, shelves: false, fixed: false, backMatT, hasBack: cab.parts.back };
+  const walk = (z: Zone) => {
+    const t = z.front.type;
+    if (t.startsWith('door') || t === 'flap') f.doors = true;
+    if (t === 'sliding') f.sliding = true;
+    if (t === 'drawers') f.drawers = true;
+    if (t === 'drawers' && z.front.inner) f.innerDrawers = true;
+    if (z.shelves > 0) f.shelves = true;
+    if (z.split && z.split.divider !== false) f.fixed = true;
+    z.split?.children.forEach(walk);
+  };
+  walk(cab.root);
+  return f;
+}
+
+const BACK_THICKNESSES = [3, 4, 6, 8, 10, 12, 16, 18];
+
+export function ConstructionEditor({ value, onChange, only, hide, onFocusPart, ctx }: { value: Construction; onChange: (c: Construction) => void; only?: RulePart; hide?: RulePart[]; onFocusPart?: (p: RulePart) => void; ctx?: CabFeatures }) {
   const set = (patch: Partial<Construction>) => onChange({ ...value, ...patch });
   const gap = (k: keyof Construction['gaps'], v: number) => onChange({ ...value, gaps: { ...value.gaps, [k]: v } });
   const dr = (patch: Partial<Construction['drawer']>) => onChange({ ...value, drawer: { ...value.drawer, ...patch } });
-  const show = (p: RulePart) => !only || only === p;
+  const show = (p: RulePart) => (!only || only === p) && !hide?.includes(p);
   const titled = !only;
   return (
     <div className="construction">
@@ -183,14 +233,28 @@ export function ConstructionEditor({ value, onChange, only, onFocusPart }: { val
               {value.back === 'groove' && <NumberField label="Horonymélység" value={value.grooveDepth} min={3} max={15} onChange={(v) => set({ grooveDepth: v! })} />}
             </div>
           )}
+          <span className="field-label">Hátlap vastagsága</span>
+          <div className="thick-chips">
+            <button className={!value.backThickness ? 'on' : ''} onClick={() => set({ backThickness: undefined })} title="A kiválasztott hátlap-anyag saját vastagsága">
+              Anyag szerint{ctx ? ` (${ctx.backMatT} mm)` : ''}
+            </button>
+            {BACK_THICKNESSES.map((t) => (
+              <button key={t} className={value.backThickness === t ? 'on' : ''} onClick={() => set({ backThickness: t })}>
+                {t} mm
+              </button>
+            ))}
+          </div>
+          {value.back === 'groove' && (value.backThickness ?? ctx?.backMatT ?? 0) > 10 && (
+            <p className="warn-tag">Vastag hátlap horonyba: a horony szélessége ehhez igazodik, ellenőrizd a megmunkálást.</p>
+          )}
         </Group>
       )}
 
       {show('interior') && (
         <Group part="interior" focus={onFocusPart} title={titled ? 'Polcok és osztóelemek' : undefined}>
           <div className="grid2">
-            <NumberField label="Áll. polc visszaállás" value={value.setbacks.shelf} min={0} max={100} onChange={(v) => set({ setbacks: { ...value.setbacks, shelf: v! } })} />
-            <NumberField label="Fix polc / válaszfal" value={value.setbacks.fixed} min={0} max={100} onChange={(v) => set({ setbacks: { ...value.setbacks, fixed: v! } })} />
+            {(!ctx || ctx.shelves) && <NumberField label="Áll. polc visszaállás" value={value.setbacks.shelf} min={0} max={100} onChange={(v) => set({ setbacks: { ...value.setbacks, shelf: v! } })} />}
+            {(!ctx || ctx.fixed) && <NumberField label="Fix polc / válaszfal" value={value.setbacks.fixed} min={0} max={100} onChange={(v) => set({ setbacks: { ...value.setbacks, fixed: v! } })} />}
           </div>
         </Group>
       )}
@@ -211,7 +275,7 @@ export function ConstructionEditor({ value, onChange, only, onFocusPart }: { val
             <NumberField label="Oldalsó hézag" value={value.gaps.sides} min={0} max={20} step={0.5} onChange={(v) => gap('sides', v!)} />
             <NumberField label="Frontok között" value={value.gaps.between} min={0} max={20} step={0.5} onChange={(v) => gap('between', v!)} />
           </div>
-          <NumberField label="Tolóajtó átfedés" value={value.slidingOverlap} min={0} max={100} onChange={(v) => set({ slidingOverlap: v! })} />
+          {(!ctx || ctx.sliding) && <NumberField label="Tolóajtó átfedés" value={value.slidingOverlap} min={0} max={100} onChange={(v) => set({ slidingOverlap: v! })} />}
         </Group>
       )}
 
@@ -255,6 +319,40 @@ export function ConstructionEditor({ value, onChange, only, onFocusPart }: { val
         </Group>
       )}
 
+      {show('inner') && (!ctx || ctx.innerDrawers || !!only) && (
+        <Group part="inner" focus={onFocusPart} title={titled ? 'Belső fiók' : undefined}>
+          <InnerTopView
+            spacer={(value.drawer.innerSpacer ?? 'auto') === 'none' ? 0 : value.drawer.innerSpacerThickness || 18}
+            zero={false}
+            setback={value.drawer.innerSetback ?? 3}
+            sideGap={value.drawer.innerSideGap ?? 2}
+          />
+          <span className="field-label">Távtartó léc a sín alatt</span>
+          <div className="inner-spacer-pick">
+            {(
+              [
+                ['auto', 'Automatikus', 'a pánt oldalán; beugrás nélküli (155°) pántnál nem kell'],
+                ['hinge', 'Mindig a pánt oldalán', 'akkor is, ha beugrás nélküli a pánt'],
+                ['both', 'Mindkét oldalon', 'szimmetrikus fiók'],
+                ['none', 'Nincs', 'csak beugrás nélküli pánttal javasolt'],
+              ] as const
+            ).map(([v, l, h]) => (
+              <button key={v} className={`chip ${(value.drawer.innerSpacer ?? 'auto') === v ? 'on' : ''}`} title={h} onClick={() => dr({ innerSpacer: v })}>
+                {l}
+              </button>
+            ))}
+          </div>
+          <div className="grid2">
+            <NumberField label="Léc vastagsága (0 = korpusz)" value={value.drawer.innerSpacerThickness ?? 0} min={0} max={40} onChange={(v) => dr({ innerSpacerThickness: v ?? 0 })} />
+            <NumberField label="Léc magassága" value={value.drawer.innerSpacerHeight ?? 60} min={30} max={200} onChange={(v) => dr({ innerSpacerHeight: v ?? 60 })} />
+          </div>
+          <div className="grid2">
+            <NumberField label="Elő behúzása a korpusz élétől" value={value.drawer.innerSetback ?? 3} min={0} max={60} onChange={(v) => dr({ innerSetback: v ?? 0 })} />
+            <NumberField label="Oldalhézag (elő)" value={value.drawer.innerSideGap ?? 2} min={0} max={20} step={0.5} onChange={(v) => dr({ innerSideGap: v ?? 0 })} />
+          </div>
+        </Group>
+      )}
+
       {show('edges') && (
         <Group part="edges" focus={onFocusPart} title={titled ? 'Élzárási stílus' : undefined}>
           <SelectField
@@ -266,7 +364,7 @@ export function ConstructionEditor({ value, onChange, only, onFocusPart }: { val
             ]}
             onChange={(carcassEdges) => set({ carcassEdges })}
           />
-          <p className="muted small">A frontok minden éle élzárót kap; az élzáró anyaga a szekrény Anyagok részében választható.</p>
+          <p className="muted small">A frontok minden éle élzárót kap. Egy-egy lap éleit a szekrény Élzárás szakaszában külön is átállíthatod.</p>
         </Group>
       )}
     </div>
@@ -359,13 +457,34 @@ export function RuleSetPicker({ cab }: { cab: Cabinet }) {
 }
 
 /** Szerkezet a szekrény tulajdonságai között: élő kiemelés a valódi szekrényen. */
-export function CabinetConstruction({ cab, onChange }: { cab: Cabinet; onChange: (c: Construction) => void }) {
-  const [part, setPart] = useState<RulePart>('carcass');
+export function CabinetConstruction({ cab, onChange, hide, extra }: { cab: Cabinet; onChange: (c: Construction) => void; hide?: RulePart[]; extra?: { label: string; hint?: string; node: ReactNode } }) {
+  const materials = useStore((s) => s.materials);
+  const backMatT = materials.find((m) => m.id === cab.materials.back)?.thickness ?? 0;
+  const ctx = cabFeatures(cab, backMatT);
+  // Csak az a rész-szabály jelenik meg, ami ebben a szekrényben számít.
+  const parts: { value: RulePart | 'extra'; label: string; hint?: string }[] = [
+    { value: 'carcass' as const, label: 'Korpusz', hint: 'tető, fenék, lábazat' },
+    ...(ctx.hasBack ? [{ value: 'back' as const, label: 'Hátlap', hint: 'rögzítés és vastagság' }] : []),
+    ...(ctx.shelves || ctx.fixed ? [{ value: 'interior' as const, label: 'Polcok', hint: 'visszaállás a front síkjától' }] : []),
+    ...(ctx.doors || ctx.drawers || ctx.sliding ? [{ value: 'fronts' as const, label: 'Frontok', hint: 'ráütődő/közézáródó, hézagok' }] : []),
+    ...(ctx.drawers ? [{ value: 'drawer' as const, label: 'Fiókdoboz', hint: 'hézagok, magasság, mélység' }] : []),
+    ...(ctx.innerDrawers ? [{ value: 'inner' as const, label: 'Belső fiók', hint: 'behúzás, távtartó a pánt mellett' }] : []),
+    ...(extra ? [{ value: 'extra' as const, label: extra.label, hint: extra.hint }] : []),
+  ].filter((p) => p.value === 'extra' || !hide?.includes(p.value as RulePart));
+  const [sel, setSel] = useState<RulePart | 'extra'>('carcass');
+  const cur = parts.some((p) => p.value === sel) ? sel : 'carcass';
   return (
     <>
       <RuleSetPicker cab={cab} />
-      <RulePreview value={cab.construction} part={part} cab={cab} height={180} />
-      <ConstructionEditor value={cab.construction} onChange={onChange} onFocusPart={setPart} />
+      <SubTabs value={cur} onChange={setSel} options={parts} />
+      {cur === 'extra' ? (
+        extra!.node
+      ) : (
+        <>
+          <RulePreview value={cab.construction} part={cur} cab={cab} height={170} />
+          <ConstructionEditor value={cab.construction} onChange={onChange} only={cur} ctx={ctx} />
+        </>
+      )}
     </>
   );
 }
@@ -409,7 +528,7 @@ export function ConstructionDialog({ onClose }: { onClose: () => void }) {
     <div className="modal-backdrop" onMouseDown={onClose}>
       <div className="modal rules-modal" onMouseDown={(e) => e.stopPropagation()}>
         <header>
-          <h2>Szabályok</h2>
+          <h2>Szabályok <small className="muted">– alapértelmezések új szekrényekhez</small></h2>
           <button className="icon-btn" onClick={onClose}>
             <Icon.x />
           </button>

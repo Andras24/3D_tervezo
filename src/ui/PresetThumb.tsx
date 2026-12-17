@@ -38,6 +38,12 @@ export function PresetThumb({ k }: { k: string }) {
         <path d="M20 2v36" {...s} />
       </>
     ),
+    board: (
+      <>
+        <path d="M6 24 L24 17 L36 21 L18 28 Z" {...s} />
+        <path d="M6 24 v3 L18 31 v-3 M18 31 L36 24 v-3" {...s} />
+      </>
+    ),
     empty: <rect x="8" y="10" width="24" height="24" {...s} strokeDasharray="3 2" />,
   };
   return (

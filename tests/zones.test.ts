@@ -26,7 +26,7 @@ describe('zónaműveletek', () => {
   });
 
   it('szomszédos részek egybevonása összeadja a méreteket', () => {
-    const z = splitZone(newZone(), 'v', 3);
+    const z = splitZone(newZone(), 'v', 3, true);
     z.split!.sizes = [300, 400, 500];
     const ids = z.split!.children.slice(0, 2).map((c) => c.id);
     const m = mergeZoneParts(z, ids, 18);
@@ -43,7 +43,7 @@ describe('zónaműveletek', () => {
     const ids = z.split!.children.map((c) => c.id);
     const m = mergeZoneParts(z, ids, 18);
     expect(m.split).toBeUndefined();
-    expect(m.id).toBe(ids[0]);
+    expect(m.id).toBe(z.id);
     expect(m.shelves).toBe(2);
   });
 

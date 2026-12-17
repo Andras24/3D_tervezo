@@ -1,4 +1,4 @@
-import { useMemo } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   BOARD_WASTE,
   buildCutList,
@@ -12,6 +12,7 @@ import {
   type CostTotals,
 } from '../model/cutlist';
 import { buildDrillList, buildHardwareList, drillListCsv, type HardwareSummary } from '../model/hardware';
+import { splitHwName } from '../model/hwName';
 import { useStore, type BottomTab } from '../store';
 import { NumberField, Segmented } from './controls';
 import { Icon } from './icons';
@@ -26,14 +27,13 @@ export function CutList() {
   const tab = useStore((s) => s.bottomTab);
   const setTab = useStore((s) => s.setBottomTab);
   const setCostSettings = useStore((s) => s.setCostSettings);
-  // Szekrény szerkesztőben csak a kijelölt szekrény listáit mutatjuk.
+  // Kijelölt szekrénynél alapból csak annak a listái látszanak; egy kapcsolóval a teljes terv is.
+  const [scope, setScope] = useState<'sel' | 'all'>('sel');
+  const selCab = selId ? project.cabinets.find((c) => c.id === selId) : undefined;
   const scopeProject = useMemo(() => {
-    if (mode === 'cabinet' && selId) {
-      const cab = project.cabinets.find((c) => c.id === selId);
-      if (cab) return { ...project, cabinets: [cab] };
-    }
+    if (selCab && (scope === 'sel' || mode === 'cabinet') && project.cabinets.length > 1) return { ...project, cabinets: [selCab] };
     return project;
-  }, [mode, selId, project]);
+  }, [mode, selCab, scope, project]);
   const cut = useMemo(() => buildCutList(scopeProject, materials, hardware), [scopeProject, materials, hardware]);
   const hw = useMemo(() => buildHardwareList(scopeProject, materials, hardware), [scopeProject, materials, hardware]);
   const drill = useMemo(() => buildDrillList(scopeProject, materials, hardware), [scopeProject, materials, hardware]);
@@ -50,17 +50,29 @@ export function CutList() {
     const blob = new Blob([data], { type: 'text/csv;charset=utf-8' });
     const a = document.createElement('a');
     a.href = URL.createObjectURL(blob);
-    a.download = `${project.name || 'terv'} - ${name}.csv`;
+    a.download = `${project.name || 'terv'}${filtered && selCab ? ` - ${selCab.name}` : ''} - ${name}.csv`;
     a.click();
     setTimeout(() => URL.revokeObjectURL(a.href), 1000);
   };
 
   const cost = costTotals(cut, hw, project.costSettings);
+  const { height, startResize } = useResizableHeight();
 
   return (
-    <div className="cutlist">
+    <div className="cutlist" style={{ ['--cl-h' as string]: height ? `${height}px` : undefined }}>
+      <div className="cl-resize" onPointerDown={startResize} title="Húzd a lista magasságának állításához" />
       <header>
-        {filtered && <span className="muted small">Csak a kijelölt szekrény</span>}
+        {selCab && project.cabinets.length > 1 && mode !== 'cabinet' && (
+          <Segmented<'sel' | 'all'>
+            value={scope}
+            onChange={setScope}
+            options={[
+              { value: 'sel', label: `Csak: ${selCab.name}` },
+              { value: 'all', label: `Teljes terv (${project.cabinets.length})` },
+            ]}
+          />
+        )}
+        {filtered && mode === 'cabinet' && <span className="muted small">Csak: {selCab?.name}</span>}
         <Segmented<Exclude<BottomTab, 'none'>>
           value={tab === 'none' ? 'cutlist' : tab}
           onChange={setTab}
@@ -71,7 +83,16 @@ export function CutList() {
             { value: 'cost', label: 'Költség' },
           ]}
         />
-        <div className="stats">
+        <div className="row-actions">
+          <button className="btn" onClick={download} title={tab === 'cost' ? 'Anyagigény CSV' : 'CSV letöltése'}>
+            <Icon.download /> <span className="cl-csv-label">CSV</span>
+          </button>
+          <button className="icon-btn" title="Bezárás" onClick={() => setTab('none')}>
+            <Icon.x />
+          </button>
+        </div>
+      </header>
+        <div className="stats" title="Összesítés">
           {tab === 'cutlist' && (
             <>
               <span>
@@ -110,18 +131,9 @@ export function CutList() {
             </span>
           )}
         </div>
-        <div className="row-actions">
-          <button className="btn" onClick={download} title={tab === 'cost' ? 'Anyagigény CSV' : 'CSV letöltése'}>
-            <Icon.download /> CSV
-          </button>
-          <button className="icon-btn" title="Bezárás" onClick={() => setTab('none')}>
-            <Icon.x />
-          </button>
-        </div>
-      </header>
       <div className="table-wrap">
-        {tab === 'cutlist' && <CutTable cut={cut} />}
-        {tab === 'hardware' && <HardwareTable hw={hw} />}
+        {tab === 'cutlist' && <CutTable cut={cut} showCab={scopeProject.cabinets.length > 1} onAll={filtered && mode !== 'cabinet' ? () => setScope('all') : undefined} />}
+        {tab === 'hardware' && <HardwareTable hw={hw} grouped={scopeProject.cabinets.length > 1} />}
         {tab === 'drill' && <DrillTable drill={drill} />}
         {tab === 'cost' && (
           <CostTable
@@ -138,12 +150,23 @@ export function CutList() {
   );
 }
 
-function CutTable({ cut }: { cut: CutSummary }) {
+function CutTable({ cut, onAll, showCab }: { cut: CutSummary; onAll?: () => void; showCab: boolean }) {
+  if (!cut.rows.length)
+    return (
+      <p className="muted pad">
+        Ebben nincs szabandó bútorlap.{' '}
+        {onAll && (
+          <button className="btn" onClick={onAll}>
+            Teljes terv mutatása
+          </button>
+        )}
+      </p>
+    );
   return (
-    <table>
+    <table className="cut-table">
       <thead>
         <tr>
-          <th>Korpusz</th>
+          {showCab && <th>Korpusz</th>}
           <th>Megnevezés</th>
           <th>Anyag</th>
           <th className="num">Kész méret</th>
@@ -157,15 +180,18 @@ function CutTable({ cut }: { cut: CutSummary }) {
       <tbody>
         {cut.rows.map((r) => (
           <tr key={r.key}>
-            <td>{r.cabinet}</td>
+            {showCab && (
+              <td className="nowrap clip" title={r.cabinet}>
+                {r.cabinet}
+              </td>
+            )}
             <td>
               {r.name}
               {r.shape && <span className="shape-badge" title="Egyedi lapalak: a szabási méret a befoglaló téglalap">{r.shape}</span>}
             </td>
-            <td>
-              {r.materialName}
-              {r.materialCode && <span className="muted small"> · {r.materialCode}</span>}
-              {r.supplier && <span className="muted small"> · {r.supplier}</span>}
+            <td className="mat-cell">
+              <div className="nowrap">{r.materialName}</div>
+              {(r.materialCode || r.supplier) && <div className="muted small nowrap">{[r.materialCode, r.supplier].filter(Boolean).join(' · ')}</div>}
             </td>
             <td className="num">
               {fmt(r.length)} × {fmt(r.width)}
@@ -189,10 +215,47 @@ function CutTable({ cut }: { cut: CutSummary }) {
   );
 }
 
-function HardwareTable({ hw }: { hw: HardwareSummary }) {
-  if (!hw.lines.length) return <p className="muted pad">A tervben nincs vasalat. A korpusz tulajdonságainál választhatsz.</p>;
+function HwName({ name, code, children }: { name: string; code?: string; children?: React.ReactNode }) {
+  const { title, details } = splitHwName(name, code);
   return (
-    <div className="split-tables">
+    <div className="hw-name" title={name + (code ? ` · ${code}` : '')}>
+      <div className="hw-title">
+        <span>{title}</span>
+        {code && <code className="hw-code">{code}</code>}
+        {children}
+      </div>
+      {details.length > 0 && (
+        <div className="hw-details">
+          {details.map((d) => (
+            <span key={d}>{d}</span>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
+function HardwareTable({ hw, grouped }: { hw: HardwareSummary; grouped: boolean }) {
+  if (!hw.lines.length) return <p className="muted pad">Itt nincs vasalat. A korpusz tulajdonságainál választhatsz.</p>;
+  // korpuszonként csoportosítva, hogy a korpusz neve ne ismétlődjön minden sorban
+  const groups: { id: string; name: string; lines: HardwareSummary['lines'] }[] = [];
+  for (const l of hw.lines) {
+    const g = groups.find((x) => x.id === l.cabinetId);
+    if (g) g.lines.push(l);
+    else groups.push({ id: l.cabinetId, name: l.cabinet, lines: [l] });
+  }
+  return (
+    <>
+    {hw.warnings.length > 0 && (
+      <div className="hw-warnings">
+        {hw.warnings.map((w) => (
+          <div key={w} className="warn-tag">
+            {w}
+          </div>
+        ))}
+      </div>
+    )}
+    <div className="split-tables hw-tables">
       <table>
         <thead>
           <tr>
@@ -204,17 +267,17 @@ function HardwareTable({ hw }: { hw: HardwareSummary }) {
         </thead>
         <tbody>
           {hw.totals.map((t) => (
-            <tr key={t.hardwareId}>
+            <tr key={`${t.hardwareId}|${t.code ?? ''}|${t.name}`}>
               <td>
-                {t.name}
-                {t.code && <span className="muted small"> · {t.code}</span>}
-                {t.missing && <span className="warn-tag">nincs a könyvtárban</span>}
+                <HwName name={t.name} code={t.code}>
+                  {t.missing && <span className="warn-tag">nincs a könyvtárban</span>}
+                </HwName>
               </td>
-              <td className="num">
+              <td className="num nowrap">
                 {t.qty} {t.unit}
               </td>
-              <td className="num">{t.price ? ft(t.price) : '–'}</td>
-              <td className="num strong">{t.price ? ft(t.cost) : '–'}</td>
+              <td className="num nowrap">{t.price ? ft(t.price) : '–'}</td>
+              <td className="num nowrap strong">{t.price ? ft(t.cost) : '–'}</td>
             </tr>
           ))}
         </tbody>
@@ -222,27 +285,76 @@ function HardwareTable({ hw }: { hw: HardwareSummary }) {
       <table>
         <thead>
           <tr>
-            <th>Korpusz</th>
-            <th>Tétel</th>
+            <th>Korpuszonként</th>
             <th className="num">Menny.</th>
             <th>Számítás</th>
           </tr>
         </thead>
         <tbody>
-          {hw.lines.map((l) => (
-            <tr key={l.key}>
-              <td>{l.cabinet}</td>
-              <td>{l.name}</td>
-              <td className="num">
-                {l.qty} {l.unit}
-              </td>
-              <td className="muted">{l.reason}</td>
-            </tr>
+          {groups.map((g) => (
+            <GroupRows key={g.id} name={grouped ? g.name : undefined}>
+              {g.lines.map((l) => (
+                <tr key={l.key}>
+                  <td>
+                    <HwName name={l.name} code={l.code}>
+                      {l.warning && <span className="warn-tag">{l.warning}</span>}
+                    </HwName>
+                  </td>
+                  <td className="num nowrap">
+                    {l.qty} {l.unit}
+                  </td>
+                  <td className="muted small">{l.reason}</td>
+                </tr>
+              ))}
+            </GroupRows>
           ))}
         </tbody>
       </table>
     </div>
+    </>
   );
+}
+
+function GroupRows({ name, children }: { name?: string; children: React.ReactNode }) {
+  return (
+    <>
+      {name && (
+        <tr className="group-row">
+          <td colSpan={3}>{name}</td>
+        </tr>
+      )}
+      {children}
+    </>
+  );
+}
+
+/** A lista magassága egérrel állítható (a felső szélét húzva), és megmarad. */
+function useResizableHeight() {
+  const [height, setHeight] = useState<number | null>(() => {
+    const v = Number(localStorage.getItem('cutlistHeight'));
+    return v > 0 ? v : null;
+  });
+  const drag = useRef<{ y: number; h: number } | null>(null);
+  useEffect(() => {
+    if (height) localStorage.setItem('cutlistHeight', String(Math.round(height)));
+  }, [height]);
+  const startResize = (e: React.PointerEvent<HTMLDivElement>) => {
+    const box = e.currentTarget.parentElement!.getBoundingClientRect();
+    drag.current = { y: e.clientY, h: box.height };
+    const move = (ev: PointerEvent) => {
+      if (!drag.current) return;
+      const max = window.innerHeight - 160;
+      setHeight(Math.max(180, Math.min(max, drag.current.h + drag.current.y - ev.clientY)));
+    };
+    const up = () => {
+      drag.current = null;
+      window.removeEventListener('pointermove', move);
+      window.removeEventListener('pointerup', up);
+    };
+    window.addEventListener('pointermove', move);
+    window.addEventListener('pointerup', up);
+  };
+  return { height, startResize };
 }
 
 function DrillTable({ drill }: { drill: ReturnType<typeof buildDrillList> }) {

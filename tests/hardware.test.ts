@@ -37,7 +37,7 @@ describe('vasalat és furatlista', () => {
 
   it('a vasalatlista a korpuszból számol', () => {
     const sum = buildHardwareList(project(), M, H);
-    const hinge = sum.totals.find((t) => t.hardwareId === 'hw-pant-110')!;
+    const hinge = sum.totals.find((t) => t.hardwareId === 'blum:71B3550')!;
     expect(hinge.qty).toBe(2); // egy ajtó, 720 mm → 2 pánt
     const support = sum.totals.find((t) => t.hardwareId === 'hw-polctarto-5')!;
     expect(support.qty).toBe(4); // egy polc × 4
@@ -61,7 +61,7 @@ describe('vasalat és furatlista', () => {
   it('fiókoknál csúszó és fogantyú szerepel', () => {
     const c = newCabinet({ root: { ...newZone(), front: { type: 'drawers', count: 3 } } });
     const sum = buildHardwareList(project([c]), M, H);
-    expect(sum.totals.find((t) => t.hardwareId === 'hw-csuszo-500')!.qty).toBe(3);
+    expect(sum.totals.find((t) => t.hardwareId === 'blum:tandembox-antaro-M')!.qty).toBe(3);
     expect(sum.totals.find((t) => t.hardwareId === 'hw-fogantyu-128')!.qty).toBe(3);
   });
 });

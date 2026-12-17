@@ -3,7 +3,8 @@ import { useFrame, useThree, type ThreeEvent } from '@react-three/fiber';
 import type { ReactNode } from 'react';
 import { useRef, useState } from 'react';
 import * as THREE from 'three';
-import { snapMove } from '../model/snap';
+import { insideRoom, keepInside, snapMove } from '../model/snap';
+import { thicknessKey } from '../model/board';
 import type { Cabinet } from '../model/types';
 import { useStore } from '../store';
 
@@ -15,7 +16,7 @@ const ACCENT = '#ea580c';
 type Controls = { enabled: boolean } | null;
 
 /** Egérpozícióból sugár a jelenetbe. */
-function useRay() {
+export function useRay() {
   const camera = useThree((s) => s.camera);
   const gl = useThree((s) => s.gl);
   return (clientX: number, clientY: number) => {
@@ -73,6 +74,14 @@ export function useMoveDrag(cab: Cabinet) {
         z = Math.round(z);
         s2.setGuides({ x: [], z: [], label: `X ${x} · faltól ${z} · mágnes ki`, at: [x + cur.width / 2, (cur.y ?? 0) + cur.height + 120, z] });
       }
+      // A falakon túlra (a helyiségen kívülre) nem tehető: a fal mentén megáll / csúszik.
+      const k = keepInside(cur, x, z, { x: cur.x, z: cur.z }, s2.project.room);
+      if (k.clamped) {
+        x = k.x;
+        z = k.z;
+        const g = useStore.getState().guides;
+        s2.setGuides({ x: g?.x ?? [], z: g?.z ?? [], label: `${g?.label ? `${g.label} · ` : ''}a falnál megáll`, at: g?.at });
+      }
       s2.live((p) => ({ ...p, cabinets: p.cabinets.map((c) => (c.id === cab.id ? { ...c, x, z } : c)) }));
     };
     const up = () => {
@@ -111,7 +120,23 @@ export function ResizeHandles({ cab, frontZ }: { cab: Cabinet; frontZ: number })
     { axis: 'width', pos: [W + 80, H * 0.35, D / 2], dir: [1, 0, 0] },
     { axis: 'height', pos: [W * 0.3, H + 80, D * 0.35], dir: [0, 1, 0] },
     { axis: 'depth', pos: [W * 0.72, H + 25, frontZ + 80], dir: [0, 0, 1] },
-  ];
+  ].filter((h) => !cab.board || h.axis !== thicknessKey(cab.board.orient)) as { axis: Axis; pos: [number, number, number]; dir: [number, number, number] }[];
+  const handleRefs = useRef<Partial<Record<Axis, THREE.Group | null>>>({});
+  // A kamera felé (vagy tőle el) mutató fogantyú ortho nézetben egy pontba esik és nem húzható:
+  // ilyenkor elrejtjük (pl. szembőlnézetben a mélység, oldalnézetben a szélesség).
+  useFrame(({ camera }) => {
+    const g = groupRef.current;
+    if (!g) return;
+    const camDir = camera.getWorldDirection(new THREE.Vector3());
+    for (const h of handles) {
+      const obj = handleRefs.current[h.axis];
+      if (!obj) continue;
+      const axisW = new THREE.Vector3(...h.dir).transformDirection(g.matrixWorld);
+      const hide = Math.abs(axisW.dot(camDir)) > 0.97;
+      obj.visible = !hide;
+      obj.scale.setScalar(hide ? 1e-6 : 1);
+    }
+  });
 
   const onDown = (axis: Axis, dirLocal: [number, number, number]) => (e: ThreeEvent<PointerEvent>) => {
     if (e.button !== 0) return;
@@ -128,6 +153,7 @@ export function ResizeHandles({ cab, frontZ }: { cab: Cabinet; frontZ: number })
     if (n.lengthSq() < 1e-6) return;
     const plane = new THREE.Plane().setFromNormalAndCoplanarPoint(n.normalize(), p0);
     const startVal = cab[axis];
+    const wasInside = insideRoom(cab, cab.x, cab.z, useStore.getState().project.room);
     if (controls) controls.enabled = false;
     useStore.getState().beginLive(`${AXIS_LABEL[axis]} húzása`);
     setActive(axis);
@@ -140,6 +166,9 @@ export function ResizeHandles({ cab, frontZ }: { cab: Cabinet; frontZ: number })
       const step = s2.magnet && !ev.altKey ? 10 : 1;
       const [lo, hi] = LIMITS[axis];
       const v = Math.min(hi, Math.max(lo, Math.round((startVal + delta) / step) * step));
+      // Szélesség / mélység húzásakor sem nyúlhat át a falon.
+      const cur = s2.project.cabinets.find((c) => c.id === cab.id);
+      if (cur && wasInside && axis !== 'height' && !insideRoom({ ...cur, [axis]: v }, cur.x, cur.z, s2.project.room)) return;
       s2.live((p) => ({ ...p, cabinets: p.cabinets.map((c) => (c.id === cab.id ? { ...c, [axis]: v } : c)) }));
     };
     const up = () => {
@@ -161,6 +190,7 @@ export function ResizeHandles({ cab, frontZ }: { cab: Cabinet; frontZ: number })
         const q = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), new THREE.Vector3(...h.dir));
         return (
           <ScreenSize key={h.axis} position={[h.pos[0] * MM, h.pos[1] * MM, h.pos[2] * MM]}>
+            <group ref={(o) => void (handleRefs.current[h.axis] = o)}>
             <mesh
               quaternion={q}
               onPointerDown={onDown(h.axis, h.dir)}
@@ -190,10 +220,57 @@ export function ResizeHandles({ cab, frontZ }: { cab: Cabinet; frontZ: number })
                 </div>
               </Html>
             )}
+            </group>
           </ScreenSize>
         );
       })}
     </group>
+  );
+}
+
+/**
+ * Mozgató fogantyú a kijelölt szekrény előtt a padlón (✥): csak ezt húzva (vagy Shift + húzással
+ * a szekrényen) mozdul a szekrény, így a nézet forgatásakor nem csúszik el véletlenül.
+ */
+export function MoveHandle({ cab, frontZ }: { cab: Cabinet; frontZ: number }) {
+  const moveDrag = useMoveDrag(cab);
+  const [hover, setHover] = useState(false);
+  return (
+    <ScreenSize position={[(cab.width / 2) * MM, 2 * MM, (frontZ + 160) * MM]}>
+      <group>
+        <mesh
+          rotation={[-Math.PI / 2, 0, 0]}
+          onPointerDown={(e) => {
+            if (e.button !== 0) return;
+            e.stopPropagation();
+            moveDrag(e);
+          }}
+          onPointerOver={(e) => {
+            e.stopPropagation();
+            setHover(true);
+            document.body.style.cursor = 'move';
+          }}
+          onPointerOut={() => {
+            setHover(false);
+            document.body.style.cursor = '';
+          }}
+          renderOrder={10}
+        >
+          <circleGeometry args={[0.085, 32]} />
+          <meshBasicMaterial color={hover ? '#9a3412' : ACCENT} depthTest={false} transparent opacity={0.92} />
+        </mesh>
+        <Html center position={[0, 0.003, 0]} style={{ pointerEvents: 'none' }} zIndexRange={[5, 0]}>
+          <div className="move-glyph">✥</div>
+        </Html>
+        {hover && (
+          <Html center position={[0, 0.12, 0]} style={{ pointerEvents: 'none' }}>
+            <div className="drag-label">
+              Mozgatás <small>húzd ide-oda (vagy Shift + húzás a szekrényen)</small>
+            </div>
+          </Html>
+        )}
+      </group>
+    </ScreenSize>
   );
 }
 

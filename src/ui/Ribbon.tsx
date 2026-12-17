@@ -2,7 +2,8 @@ import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { PRESETS } from '../model/presets';
 import { findZone, mergeZone } from '../model/zones';
 import { useSelectedCabinet, useStore } from '../store';
-import { addDividers, changeShelves, setFront, togglePlinth } from './actions';
+import { addDividers, changeShelves, setFront, setInnerFront } from './actions';
+import { SEC, openSection } from './settingsMap';
 import { Icon } from './icons';
 import { PresetThumb } from './PresetThumb';
 import type { OpeningType } from '../model/types';
@@ -15,14 +16,47 @@ import { addOpening, flipWall, lShapeWalls, rectWalls, splitWall } from '../mode
  */
 export function Ribbon() {
   const mode = useStore((s) => s.editorMode);
-  return <div className="ribbon">{mode === 'cabinet' ? <CabinetTools /> : mode === 'room' ? <RoomTools /> : <ProjectTools />}</div>;
+  return (
+    <div className="ribbon" onMouseLeave={() => setTip(null)}>
+      {mode === 'cabinet' ? <CabinetTools /> : mode === 'room' ? <RoomTools /> : <ProjectTools />}
+      <RibbonTip />
+    </div>
+  );
 }
+
+// ── Buborék-súgó: a kompakt, csak ikonos gombokhoz azonnal megjelenő felirat ──
+type TipState = { title: string; body?: string; x: number; y: number } | null;
+let tipListener: ((t: TipState) => void) | null = null;
+const setTip = (t: TipState) => tipListener?.(t);
+function RibbonTip() {
+  const [tip, set] = useState<TipState>(null);
+  useEffect(() => {
+    tipListener = set;
+    return () => {
+      tipListener = null;
+    };
+  }, []);
+  if (!tip) return null;
+  const left = Math.max(8, Math.min(window.innerWidth - 268, tip.x - 130));
+  return (
+    <div className="rb-tooltip" style={{ left, top: tip.y }}>
+      <b>{tip.title}</b>
+      {tip.body && tip.body !== tip.title && <span>{tip.body}</span>}
+    </div>
+  );
+}
+const tipHandlers = (title: string, body?: string) => ({
+  onMouseEnter: (e: React.MouseEvent<HTMLElement>) => {
+    const r = e.currentTarget.getBoundingClientRect();
+    setTip({ title, body, x: r.left + r.width / 2, y: r.bottom + 6 });
+  },
+  onMouseLeave: () => setTip(null),
+});
 
 function Group({ label, children }: { label: string; children: ReactNode }) {
   return (
-    <div className="rb-group">
-      <div className="rb-items">{children}</div>
-      <div className="rb-label">{label}</div>
+    <div className="rb-group" role="group" aria-label={label}>
+      {children}
     </div>
   );
 }
@@ -34,7 +68,7 @@ function Tool({
   disabled,
   on,
   title,
-  big,
+  text,
 }: {
   icon: ReactNode;
   label: string;
@@ -42,21 +76,115 @@ function Tool({
   disabled?: boolean;
   on?: boolean;
   title?: string;
+  /** Rövid felirat az ikon mellett (csak a legfontosabb gomboknál). */
+  text?: string;
   big?: boolean;
 }) {
-  const btn = (
-    <button className={`rb-tool ${big ? 'big' : ''} ${on ? 'on' : ''}`} onClick={onClick} disabled={disabled} title={disabled ? undefined : title ?? label}>
-      {icon}
-      <span>{label}</span>
-    </button>
-  );
-  // A letiltott gomb nem kap egeret, ezért a magyarázat a körülvevő elemen látszik.
-  return disabled ? (
-    <span className="rb-tip" title={title ?? label}>
-      {btn}
+  return (
+    // A letiltott gomb nem kap egeret, ezért a súgó a körülvevő elemen van.
+    <span className="rb-tip" {...tipHandlers(label, title)}>
+      <button className={`rb-tool ${text ? 'wide' : ''} ${on ? 'on' : ''}`} onClick={onClick} disabled={disabled} aria-label={label}>
+        {icon}
+        {text && <span>{text}</span>}
+      </button>
     </span>
-  ) : (
-    btn
+  );
+}
+
+/** „Új” lenyíló: varázsló + a gyors sablonok kis képpel (Polyboard: Fájl → Új szekrény). */
+function NewMenu() {
+  const addCabinet = useStore((s) => s.addCabinet);
+  const openNew = useStore((s) => s.setNewCabinetOpen);
+  const [pos, setPos] = useState<{ x: number; y: number } | null>(null);
+  const ref = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!pos) return;
+    const close = (e: MouseEvent) => !ref.current?.contains(e.target as Node) && setPos(null);
+    const esc = (e: KeyboardEvent) => e.key === 'Escape' && setPos(null);
+    window.addEventListener('mousedown', close);
+    window.addEventListener('keydown', esc);
+    return () => {
+      window.removeEventListener('mousedown', close);
+      window.removeEventListener('keydown', esc);
+    };
+  }, [pos]);
+  return (
+    <div className="rb-new" ref={ref}>
+      <button
+        className={`rb-tool wide primary ${pos ? 'on' : ''}`}
+        onClick={(e) => {
+          setTip(null);
+          const r = e.currentTarget.getBoundingClientRect();
+          setPos(pos ? null : { x: r.left, y: r.bottom + 4 });
+        }}
+        {...tipHandlers('Új szekrény vagy bútorlap', 'Sablonból egy kattintással, vagy a varázslóval (N)')}
+      >
+        <Icon.plus />
+        <span>Új</span>
+        <Icon.chevronDown />
+      </button>
+      {pos && (
+        <div className="new-pop" style={{ left: pos.x, top: pos.y }}>
+          <button
+            className="new-wizard"
+            onClick={() => {
+              setPos(null);
+              openNew(true);
+            }}
+          >
+            <Icon.sparkle />
+            <span>
+              <b>Új szekrény varázslóval…</b>
+              <small>típus, méretek, szabálykészlet élő előnézettel · N</small>
+            </span>
+          </button>
+          <button
+            className="new-wizard"
+            onClick={() => {
+              setPos(null);
+              useStore.getState().openSketch(null);
+            }}
+          >
+            <Icon.drawShelf />
+            <span>
+              <b>Rajzold meg elölnézetből…</b>
+              <small>polcok, válaszfalak húzással, ajtó és fiók kattintással · D</small>
+            </span>
+          </button>
+          <button
+            className="new-wizard"
+            onClick={() => {
+              setPos(null);
+              useStore.getState().setGalleryOpen(true);
+            }}
+          >
+            <Icon.cabinet />
+            <span>
+              <b>Sablontár…</b>
+              <small>kész bútorok kategóriánként, saját sablonok · K</small>
+            </span>
+          </button>
+          <div className="new-title">Gyors sablonok</div>
+          <div className="new-grid">
+            {PRESETS.map((p) => (
+              <button
+                key={p.key}
+                className="new-item"
+                title={p.hint}
+                onClick={() => {
+                  setPos(null);
+                  addCabinet(p.make());
+                }}
+              >
+                <PresetThumb k={p.key} />
+                <span>{p.label}</span>
+                <small>{p.hint}</small>
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
+    </div>
   );
 }
 
@@ -69,6 +197,7 @@ function CountTool({
   counts,
   unit,
   onPick,
+  extra,
 }: {
   icon: ReactNode;
   label: string;
@@ -77,6 +206,8 @@ function CountTool({
   counts: number[];
   unit: string;
   onPick: (n: number) => void;
+  /** További beállítás a felugró választóban (pl. osztóelemmel vagy anélkül). */
+  extra?: ReactNode;
 }) {
   const [open, setOpen] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
@@ -106,6 +237,7 @@ function CountTool({
             ))}
           </div>
           <div className="count-unit">{unit}</div>
+          {extra}
         </div>
       )}
     </div>
@@ -113,48 +245,33 @@ function CountTool({
 }
 
 function ProjectTools() {
-  const addCabinet = useStore((s) => s.addCabinet);
   const cab = useSelectedCabinet();
   const enter = useStore((s) => s.enterCabinet);
   const duplicate = useStore((s) => s.duplicateCabinet);
   const remove = useStore((s) => s.removeCabinet);
   const mirror = useStore((s) => s.mirrorCabinet);
   const rotate = useStore((s) => s.rotateCabinet);
-  const showWalls = useStore((s) => s.project.room.showWalls);
-  const commit = useStore((s) => s.commit);
   const hasCabinets = useStore((s) => s.project.cabinets.length > 0);
-  const openNew = useStore((s) => s.setNewCabinetOpen);
   const openRules = useStore((s) => s.setConstructionOpen);
   const enterRoom = useStore((s) => s.enterRoom);
   return (
     <>
-      <Group label="Új szekrény">
-        <Tool big icon={<Icon.plus />} label="Új szekrény…" title="Típus, méretek, szabálykészlet élő előnézettel (N)" onClick={() => openNew(true)} />
-        {PRESETS.map((p) => (
-          <button key={p.key} className="rb-tool preset" onClick={() => addCabinet(p.make())} title={p.hint}>
-            <PresetThumb k={p.key} />
-            <span>{p.label}</span>
-          </button>
-        ))}
+      <Group label="Új">
+        <NewMenu />
       </Group>
       <Group label="Kijelölt szekrény">
-        <Tool big icon={<Icon.cabinet />} label="Szerkesztés" title="Szekrény szerkesztő (dupla kattintás, Enter)" disabled={!hasCabinets} onClick={() => enter(cab?.id)} />
-        <Tool icon={<Icon.copy />} label="Duplikálás" disabled={!cab} onClick={() => cab && duplicate(cab.id)} />
-        <Tool icon={<Icon.mirror />} label="Tükrözés" disabled={!cab} onClick={() => cab && mirror(cab.id)} />
+        <span className={`rb-sel ${cab ? '' : 'none'}`}>{cab ? cab.name : 'Nincs kijelölés'}</span>
+        <Tool icon={<Icon.cabinet />} label={cab ? `${cab.name} szerkesztése` : 'Szekrény szerkesztése'} title="Szekrény szerkesztő: osztók, polcok, frontok (dupla kattintás, Enter)" disabled={!hasCabinets} onClick={() => enter(cab?.id)} />
+        <Tool icon={<Icon.copy />} label="Duplikálás" title="A kijelölt szekrény másolata mellé" disabled={!cab} onClick={() => cab && duplicate(cab.id)} />
+        <Tool icon={<Icon.mirror />} label="Tükrözés" title="A kijelölt szekrény tükrözése (bal ↔ jobb)" disabled={!cab} onClick={() => cab && mirror(cab.id)} />
         <Tool icon={<Icon.rotate />} label="Forgatás" title="Forgatás 90°-kal (R)" disabled={!cab} onClick={() => cab && rotate(cab.id, 90)} />
-        <Tool icon={<Icon.trash />} label="Törlés" disabled={!cab} onClick={() => cab && remove(cab.id)} />
+        <Tool icon={<Icon.trash />} label="Törlés" title="A kijelölt szekrény törlése (Del)" disabled={!cab} onClick={() => cab && remove(cab.id)} />
       </Group>
       <Group label="Szabályok">
-        <Tool icon={<Icon.rails />} label="Szabályok…" title="Szabálykészletek: korpusz, hátlap, frontok, fiókok, élzárás" onClick={() => openRules(true)} />
+        <Tool icon={<Icon.rails />} label="Szabályok…" title="Szabálykészletek: az új szekrények alapértelmezett felépítése (a kijelölt szekrényé a Tulajdonságok › Felépítés alatt)" onClick={() => openRules(true)} />
       </Group>
       <Group label="Helyiség">
-        <Tool big icon={<Icon.room />} label="Szerkesztés" title="Helyiség szerkesztő: falak, ferde sarkok, ablakok, ajtók, boltívek, felső elemek" onClick={() => enterRoom()} />
-        <Tool
-          icon={<Icon.eye />}
-          label={showWalls ? 'Falak be' : 'Falak ki'}
-          on={showWalls}
-          onClick={() => commit((p) => ({ ...p, room: { ...p.room, showWalls: !p.room.showWalls } }), 'Falak megjelenítése')}
-        />
+        <Tool icon={<Icon.room />} label="Helyiség szerkesztése" title="Helyiség szerkesztő: falak, ferde sarkok, ablakok, ajtók, boltívek, felső elemek" onClick={() => enterRoom()} />
       </Group>
     </>
   );
@@ -170,45 +287,52 @@ function CabinetTools() {
   const clip = useStore((s) => s.zoneClipboard);
   const updateZone = useStore((s) => s.updateZone);
   const mirror = useStore((s) => s.mirrorCabinet);
-  const updateCabinet = useStore((s) => s.updateCabinet);
   const placeTool = useStore((s) => s.placeTool);
   const setPlaceTool = useStore((s) => s.setPlaceTool);
   const openShapeEditor = useStore((s) => s.openShapeEditor);
-  const showHardware = useStore((s) => s.showHardware);
-  const toggleHardware = useStore((s) => s.toggleHardware);
+  const withPanel = useStore((s) => s.splitWithPanel);
+  const setWithPanel = useStore((s) => s.setSplitWithPanel);
   if (!cab) return null;
   const zone = findZone(cab.root, zoneId ?? cab.root.id) ?? cab.root;
+  const panelToggle = (dir: 'v' | 'h') => (
+    <label className="count-extra">
+      <input type="checkbox" checked={withPanel} onChange={(e) => setWithPanel(e.target.checked)} />
+      {dir === 'v' ? 'válaszfallal' : 'fix polccal'} a részek között
+    </label>
+  );
   const leaf = !zone.split;
   const f = zone.front.type;
   return (
     <>
       <div className="rb-group back">
-        <button className="rb-back" onClick={exit} title="Vissza a projekthez (Esc)">
+        <button className="rb-back" onClick={exit} {...tipHandlers('Vissza a projekthez', 'Esc')}>
           <Icon.back />
-          <span>
-            Projekt
-            <small>{cab.name}</small>
-          </span>
+          <span>Projekt</span>
         </button>
+        <span className="rb-context">
+          <Icon.cabinet /> {cab.name}
+        </span>
       </div>
       <Group label="Osztóelemek">
         <CountTool
           icon={<Icon.dividerV />}
-          label="Függőleges"
-          title={leaf ? 'Függőleges osztóelem (válaszfal): hány részre?' : 'Előbb jelölj ki egy tovább nem osztott rekeszt (a fában vagy a 3D nézetben)'}
+          label="Felosztás egymás mellé"
+          title={leaf ? 'Felosztás egymás mellé: hány részre? (alapból lap nélkül)' : 'Előbb jelölj ki egy tovább nem osztott rekeszt (a fában vagy a 3D nézetben)'}
           unit="rész egymás mellett"
           disabled={!leaf}
           counts={[2, 3, 4, 5, 6]}
-          onPick={(n) => addDividers('v', n)}
+          onPick={(n) => addDividers('v', n, withPanel)}
+          extra={panelToggle('v')}
         />
         <CountTool
           icon={<Icon.dividerH />}
-          label="Vízszintes"
-          title={leaf ? 'Vízszintes osztóelem (fix polc): hány részre?' : 'Előbb jelölj ki egy tovább nem osztott rekeszt (a fában vagy a 3D nézetben)'}
+          label="Felosztás egymás fölé"
+          title={leaf ? 'Felosztás egymás fölé: hány részre? (alapból lap nélkül)' : 'Előbb jelölj ki egy tovább nem osztott rekeszt (a fában vagy a 3D nézetben)'}
           unit="rész egymás fölött"
           disabled={!leaf}
           counts={[2, 3, 4, 5, 6]}
-          onPick={(n) => addDividers('h', n)}
+          onPick={(n) => addDividers('h', n, withPanel)}
+          extra={panelToggle('h')}
         />
         <Tool
           icon={<Icon.drawShelf />}
@@ -270,6 +394,14 @@ function CabinetTools() {
           counts={[1, 2, 3, 4, 5, 6]}
           onPick={(n) => setFront('drawers', n)}
         />
+        <CountTool
+          icon={<Icon.innerDrawer />}
+          label="Belső fiók"
+          title="Belső fiókok az ajtó mögé (az ajtó megmarad): hány darab?"
+          unit="belső fiók az ajtó mögött"
+          counts={[1, 2, 3, 4]}
+          onPick={(n) => setInnerFront(n)}
+        />
       </Group>
       <Group label="Lapok">
         <Tool
@@ -278,7 +410,6 @@ function CabinetTools() {
           title="Lapalak-szerkesztő: körvonal pontjai és kivágások (tipp: dupla kattintás egy lapra)"
           onClick={() => openShapeEditor(cab.id, '*')}
         />
-        <Tool icon={<Icon.hinge />} label="Vasalatok" title="Pántok, polctartók és fióksínek mutatása 3D-ben" on={showHardware} onClick={toggleHardware} />
       </Group>
       <Group label="Zóna">
         <Tool icon={<Icon.copy />} label="Másolás" title="Zóna másolása (Ctrl+C)" onClick={copyZone} />
@@ -291,32 +422,13 @@ function CabinetTools() {
         />
         <Tool icon={<Icon.eraser />} label="Kiürítés" title="Zóna kiürítése" onClick={clearZone} />
       </Group>
-      <Group label="Szekrény">
-        <Tool
-          icon={<Icon.plinth />}
-          label="Láb / lábazat"
-          title="Láb és lábazat be- vagy kikapcsolása (kikapcsolva a korpusz a padlóra áll)"
-          on={cab.construction.plinthType !== 'none' && cab.plinth > 0}
-          onClick={togglePlinth}
-        />
-        <Tool
-          icon={<Icon.rails />}
-          label="Merevítőléc"
-          title="Tető helyett két merevítőléc (munkalap alá)"
-          on={cab.construction.topType === 'rails'}
-          onClick={() =>
-            updateCabinet(cab.id, { construction: { ...cab.construction, topType: cab.construction.topType === 'rails' ? 'panel' : 'rails' } })
-          }
-        />
-        <Tool
-          icon={<Icon.inset />}
-          label={cab.construction.frontMount === 'inset' ? 'Közézáródó' : 'Ráütődő'}
-          title="Frontok: ráütődő vagy közézáródó"
-          on={cab.construction.frontMount === 'inset'}
-          onClick={() =>
-            updateCabinet(cab.id, { construction: { ...cab.construction, frontMount: cab.construction.frontMount === 'inset' ? 'overlay' : 'inset' } })
-          }
-        />
+      <Group label="Szekrény beállításai">
+        {/* Nem saját szerkesztő: a Tulajdonságok panel megfelelő szakaszára ugrik (egy beállítás = egy hely). */}
+        <Tool icon={<Icon.ruler />} label={SEC.size} title={`Méretek és láb magassága (jobbra, a Tulajdonságoknál)`} onClick={() => openSection(SEC.size)} />
+        <Tool icon={<Icon.plinth />} label={SEC.build} title={`Lábazat, tető/merevítőléc, hátlap, ráütődő/közézáródó (jobbra, a Tulajdonságoknál)`} onClick={() => openSection(SEC.build)} />
+        <Tool icon={<Icon.sheets />} label={SEC.material} title={`Korpusz, front, hátlap (jobbra, a Tulajdonságoknál)`} onClick={() => openSection(SEC.material)} />
+        <Tool icon={<Icon.edgeBand />} label={SEC.edges} title={`Anyag és laponkénti élek (jobbra, a Tulajdonságoknál)`} onClick={() => openSection(SEC.edges)} />
+        <Tool icon={<Icon.hinge />} label={SEC.hardware} title={`Pánt, fiók, felnyíló, fogantyú (jobbra, a Tulajdonságoknál)`} onClick={() => openSection(SEC.hardware)} />
         <Tool icon={<Icon.mirror />} label="Tükrözés" onClick={() => mirror(cab.id)} />
       </Group>
     </>
@@ -332,7 +444,6 @@ function RoomTools() {
   const openingId = useStore((s) => s.selectedOpeningId);
   const setWalls = useStore((s) => s.setWalls);
   const selectWall = useStore((s) => s.selectWall);
-  const commit = useStore((s) => s.commit);
   const wall = (room.walls ?? []).find((w) => w.id === wallId) ?? null;
   const add = (type: OpeningType) => {
     if (!wall) return;
@@ -355,16 +466,16 @@ function RoomTools() {
   return (
     <>
       <div className="rb-group back">
-        <button className="rb-back" onClick={exit} title="Vissza a projekthez (Esc)">
+        <button className="rb-back" onClick={exit} {...tipHandlers('Vissza a projekthez', 'Esc')}>
           <Icon.back />
-          <span>
-            Projekt
-            <small>Helyiség</small>
-          </span>
+          <span>Projekt</span>
         </button>
+        <span className="rb-context">
+          <Icon.room /> Helyiség
+        </span>
       </div>
       <Group label="Falak">
-        <Tool big icon={<Icon.wallDraw />} label="Fal rajzolása" title="Falak rajzolása az alaprajzon, pontról pontra (W)" on={tool === 'draw'} onClick={() => setTool(tool === 'draw' ? 'select' : 'draw')} />
+        <Tool icon={<Icon.wallDraw />} label="Fal rajzolása" title="Falak rajzolása az alaprajzon, pontról pontra (W)" on={tool === 'draw'} onClick={() => setTool(tool === 'draw' ? 'select' : 'draw')} />
         <Tool
           icon={<Icon.split />}
           label="Felosztás"
@@ -399,14 +510,6 @@ function RoomTools() {
           setWalls(() => lShapeWalls(room.width, room.depth, Math.round(room.width * 0.4), Math.round(room.depth * 0.4)));
           selectWall(null);
         }} />
-      </Group>
-      <Group label="Megjelenítés">
-        <Tool
-          icon={<Icon.eye />}
-          label={room.showWalls ? 'Falak be' : 'Falak ki'}
-          on={room.showWalls}
-          onClick={() => commit((p) => ({ ...p, room: { ...p.room, showWalls: !p.room.showWalls } }), 'Falak megjelenítése')}
-        />
       </Group>
     </>
   );

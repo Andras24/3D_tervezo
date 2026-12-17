@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { BLUM_HARDWARE } from '../src/model/blumCatalog';
 import { DEFAULT_HARDWARE, DEFAULT_MATERIALS, defaultHardwareChoice, newCabinet, newZone } from '../src/model/defaults';
 import { buildCabinet, pickNominalLength } from '../src/model/geometry';
-import { aventosFor, buildHardwareList } from '../src/model/hardware';
+import { buildHardwareList } from '../src/model/hardware';
 import type { Cabinet, Project } from '../src/model/types';
 
 const M = DEFAULT_MATERIALS;
@@ -71,6 +71,24 @@ describe('Blum katalógus', () => {
     expect(backs[0].size[1]).toBe(84);
   });
 
+  it('TANDEMBOX: a hátfal a fenéklap mögött áll; LEGRABOX/METABOX: a fenéklapon', () => {
+    const lo = (p: { center: number[]; size: number[] }, i: number) => p.center[i] - p.size[i] / 2;
+    const hi = (p: { center: number[]; size: number[] }, i: number) => p.center[i] + p.size[i] / 2;
+    const t = buildCabinet(drawerCab('blum:tandembox-antaro-M'), M, H).panels;
+    const [tb, tk] = [t.find((p) => p.role === 'drawer-bottom')!, t.find((p) => p.role === 'drawer-back')!];
+    expect(lo(tk, 1)).toBeCloseTo(lo(tb, 1));
+    expect(lo(tb, 2)).toBeCloseTo(hi(tk, 2));
+    const l = buildCabinet(drawerCab('blum:legrabox-M'), M, H).panels;
+    const [lb, lk] = [l.find((p) => p.role === 'drawer-bottom')!, l.find((p) => p.role === 'drawer-back')!];
+    expect(lo(lk, 1)).toBeCloseTo(hi(lb, 1));
+    expect(lo(lb, 2)).toBeCloseTo(lo(lk, 2));
+    const m = buildCabinet(drawerCab('blum:metabox-M'), M, H).panels;
+    const lw = 600 - 2 * 18;
+    expect(m.find((p) => p.role === 'drawer-back')!.size[0]).toBe(lw - 31);
+    expect(m.find((p) => p.role === 'drawer-back')!.size[1]).toBe(71);
+    expect(m.find((p) => p.role === 'drawer-bottom')!.size[0]).toBe(lw - 31);
+  });
+
   it('vezetősín fa fiókhoz: belső szélesség LW − 42, fiókhossz NL − 10', () => {
     const g = buildCabinet(drawerCab('blum:tandem-560h', 500), M, H);
     const sides = g.panels.filter((p) => p.role === 'drawer-side');
@@ -87,6 +105,14 @@ describe('Blum katalógus', () => {
     const sides = sum.totals.find((t) => t.code === '378M5502SA');
     expect(rail?.qty).toBe(3);
     expect(sides?.qty).toBe(3);
+    // fiókonként 1 pár hátfalrögzítő (katalógus: Z30M000S.04)
+    expect(sum.totals.find((t) => t.code === 'Z30M000S.04')?.qty).toBe(3);
+    const lg = buildHardwareList({ ...p, cabinets: [drawerCab('blum:legrabox-M')] }, M, H);
+    expect(lg.totals.find((t) => t.code === 'ZB7M000S')?.qty).toBe(3);
+    expect(lg.totals.find((t) => t.code === 'ZF7M7002')?.qty).toBe(3);
+    expect(sum.totals.find((t) => t.code === 'ZSF.35A2')?.qty).toBe(3);
+    const mb = buildHardwareList({ ...p, cabinets: [drawerCab('blum:metabox-M')] }, M, H);
+    expect(mb.totals.some((t) => /hátfalrögzítő/.test(t.name))).toBe(false);
   });
 
   it('Blum pántnál pántonként egy szerelőtalpat számol', () => {
@@ -98,41 +124,20 @@ describe('Blum katalógus', () => {
     expect(plates.qty).toBe(hinges.qty);
   });
 
-  it('bukóajtónál AVENTOS HK top készlet a teljesítményfaktor szerint, pánt nélkül', () => {
+  it('bukóajtónál AVENTOS HK top készlet a teljesítményfaktor szerint, takarósapkával és előlaprögzítővel', () => {
     const sum = buildHardwareList(proj([flapCab(360)]), M, H);
-    expect(sum.totals.some((t) => t.code === '71B3550')).toBe(false);
-    // 597 × 357 × 18 mm tölgy előlap ≈ 2,7 kg + 2 × 0,15 kg fogantyú → LF ≈ 1070: a 22K2300 és a 22K2500
-    // tartományába is esik, átfedésnél az erősebb a javasolt.
+    // HK top mellett a pántok megmaradnak (a front felső élén), szerelőtalppal.
+    expect(sum.totals.find((t) => t.code === '71B3550')?.qty).toBe(2);
+    // ≈ 2,6 kg-os front + fogantyú, KH ≈ 357 → LF ≈ 1100: a 22K2300 és a 22K2500 tartományába is esik,
+    // átfedésnél az erősebb a javasolt.
     expect(sum.totals.find((t) => t.code === '22K2500')?.qty).toBe(1);
     expect(sum.totals.find((t) => t.code === '22K8000')?.qty).toBe(1);
     expect(sum.totals.find((t) => t.code === '20S4200')?.qty).toBe(1);
   });
 
-  it('600 mm fölötti bukóajtónál AVENTOS HS top a magasság szerint, emelőkarral és tartozékokkal', () => {
-    // 720 mm-es korpusz lábazat nélkül: 717 mm-es előlap → KH 650–800: 22S2800.
-    const sum = buildHardwareList(proj([flapCab(720)]), M, H);
-    expect(sum.totals.find((t) => t.code === '22S2800')?.qty).toBe(1);
-    for (const code of ['22S3500', '22.8000', '20S4200']) expect(sum.totals.find((t) => t.code === code)?.qty).toBe(1);
-    expect(sum.totals.some((t) => t.code?.startsWith('22K'))).toBe(false);
-    expect(sum.totals.some((t) => t.code === '71B3550' || t.code === '173L6100')).toBe(false);
-  });
-
-  it('a HL top emelőkar magasság és súly szerint illeszkedik', () => {
-    const hl = H.filter((h) => h.lift?.system === 'AVENTOS HL top');
-    const onlyHl = [...hl, ...H.filter((h) => !h.lift)];
-    const g = buildCabinet(flapCab(450), M, H);
-    const door = g.panels.find((p) => p.role === 'door')!;
-    const a = aventosFor(door, onlyHl, true);
-    expect(a.kit?.code).toBe('22L2500');
-    expect(a.arm?.code).toBe('22L3800');
-  });
-
-  it('800 mm fölötti bukóajtónál jelzi, hogy kézi választás kell', () => {
-    const g = buildCabinet(flapCab(1000), M, H);
-    const door = g.panels.find((p) => p.role === 'door')!;
-    const a = aventosFor(door, H, true);
-    expect(a.kit).toBeUndefined();
-    expect(a.problem).toMatch(/nincs egyrészes AVENTOS/);
-    expect(buildHardwareList(proj([flapCab(1000)]), M, H).totals.some((t) => t.missing && t.name.includes('AVENTOS'))).toBe(true);
+  it('túl magas bukóajtónál HK toppal figyelmeztet', () => {
+    const sum = buildHardwareList(proj([flapCab(900)]), M, H);
+    expect(sum.warnings.length).toBe(1);
+    expect(sum.lines.some((l) => l.warning)).toBe(true);
   });
 });

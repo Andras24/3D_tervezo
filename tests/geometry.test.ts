@@ -27,7 +27,7 @@ describe('korpusz geometria', () => {
 
   it('függőleges felosztás válaszfallal', () => {
     const c = newCabinet({ width: 1000 });
-    c.root = splitZone(newZone(), 'v', 2);
+    c.root = splitZone(newZone(), 'v', 2, true);
     const g = buildCabinet(c, M);
     expect(g.panels.filter((p) => p.role === 'divider')).toHaveLength(1);
     const leaves = g.zones.filter((z) => z.leaf);
@@ -36,7 +36,7 @@ describe('korpusz geometria', () => {
   });
 
   it('fix és automatikus méretek', () => {
-    const z = splitZone(newZone(), 'h', 3);
+    const z = splitZone(newZone(), 'h', 3, true);
     z.split!.sizes = [200, null, null];
     expect(childSizes(z, 1000, 18)).toEqual([200, 382, 382]);
   });
@@ -60,10 +60,10 @@ describe('korpusz geometria', () => {
 });
 
 describe('felosztás', () => {
-  it('a front átkerül a részekre', () => {
-    const z = splitZone({ ...newZone(), front: { type: 'door-double', count: 0 } }, 'v', 2);
-    expect(z.front.type).toBe('none');
-    expect(z.split!.children.map((c) => c.front.type)).toEqual(['door-left', 'door-right']);
+  it('az ajtó felosztáskor nem feleződik meg: a teljes zónán marad', () => {
+    const z = splitZone({ ...newZone(), front: { type: 'door-double', count: 0 } }, 'v', 2, true);
+    expect(z.front.type).toBe('door-double');
+    expect(z.split!.children.map((c) => c.front.type)).toEqual(['none', 'none']);
   });
 });
 
@@ -80,8 +80,8 @@ describe('vasalatok és szabási méret', () => {
     const hw = buildHardwareList(demoProject(), M, DEFAULT_HARDWARE);
     const total = (id: string) => hw.totals.find((t) => t.hardwareId === id)?.qty ?? 0;
     // Ajtós alsó: 1 ajtó (617 magas) = 2 pánt; magas: kétszárnyú, 2 × (1600 alatti?) ajtó
-    expect(total('hw-pant-110')).toBeGreaterThanOrEqual(2 + 2 * 3);
-    expect(total('hw-csuszo-500')).toBe(3 + 2);
+    expect(total('blum:71B3550')).toBeGreaterThanOrEqual(2 + 2 * 3);
+    expect(total('blum:tandembox-antaro-M')).toBe(3 + 2);
     expect(total('hw-lab-100')).toBe(12);
     expect(total('hw-polctarto-5')).toBe((1 + 4) * 4);
     expect(hw.cost).toBeGreaterThan(0);
@@ -106,7 +106,7 @@ describe('vasalatok és szabási méret', () => {
       return { ...rest, materials: { carcass: c.materials.carcass, front: c.materials.front, back: c.materials.back, drawer: c.materials.drawer } };
     }) } as unknown as typeof p;
     const n = normalizeProject(old, M, DEFAULT_HARDWARE);
-    expect(n.cabinets[0].hardware.hinge).toBe('hw-pant-110');
+    expect(n.cabinets[0].hardware.hinge).toBe('blum:71B3550');
     expect(n.cabinets[0].materials.edge).toBe('abs-feher-08');
   });
 });
@@ -274,7 +274,7 @@ describe('nettó belmagasság, láb nélküli korpusz, egybevonás', () => {
     const m = mergeZoneParts(z, [a.id, b.id], 18);
     // Minden rész egybeolvadt, ezért a felosztás megszűnik (nincs 1 részes felosztás).
     expect(m.split).toBeUndefined();
-    expect(m.id).toBe(a.id);
+    expect(m.id).toBe(z.id);
     expect(m.front.type).toBe('door-left');
     // Nem szomszédos vagy tovább osztott részek nem vonhatók össze.
     expect(mergeZoneParts(z, [a.id], 18).split!.children).toHaveLength(2);

@@ -11,4 +11,6 @@ export default defineConfig({
   build: {
     chunkSizeWarningLimit: 2000,
   },
-});
+  // A régi buildek / átvitt mappák tesztjei nem futnak.
+  test: { exclude: ['**/node_modules/**', '_regi_buildek/**', 'release/**', 'dist/**'] },
+} as Parameters<typeof defineConfig>[0]);

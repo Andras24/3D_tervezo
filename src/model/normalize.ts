@@ -1,4 +1,4 @@
-import { ALL_PARTS, cloneConstruction, defaultHardwareChoice, defaultRuleSets, sameConstruction } from './defaults';
+import { ALL_PARTS, cloneConstruction, defaultHardwareChoice, defaultRuleSets, isRemovedHardware, sameConstruction } from './defaults';
 import type { Cabinet, Hardware, Material, Project, Room } from './types';
 import { migrateHeader, rectWalls, syncRoomBox } from './walls';
 
@@ -6,9 +6,16 @@ import { migrateHeader, rectWalls, syncRoomBox } from './walls';
  * Régebbi (1. lépésben készült) tervek kiegészítése az új mezőkkel, és a
  * hiányzó anyag/vasalat hivatkozások pótlása az alapértelmezettekkel.
  */
-export function normalizeProject(p: Project, materials: Material[], hardware: Hardware[]): Project {
+export function normalizeProject(p: Project, materials: Material[], hardwareIn: Hardware[]): Project {
+  // A megszűnt (becsült / CRM-ből átvett) tételekre mutató választás helyett a Blum alapértelmezett.
+  const hardware = hardwareIn.filter((h) => !isRemovedHardware(h));
   const firstEdge = materials.find((m) => m.kind === 'edge')?.id ?? '';
   const defaults = defaultHardwareChoice(hardware);
+  const known = new Set(hardware.map((h) => h.id));
+  const removedIds = new Set(hardwareIn.filter((h) => isRemovedHardware(h)).map((h) => h.id));
+  /** Megszűnt (pl. a régi, becsült Blum) tételre mutató választás helyett az alapértelmezett. */
+  const live = (id: string | null | undefined, fallback: string | null | undefined): string | null => (id === undefined ? (fallback ?? null) : id && !known.has(id) ? (fallback ?? null) : id);
+  const hasFlap = (z: Cabinet['root']): boolean => z.front?.type === 'flap' || (z.split?.children ?? []).some(hasFlap);
   // Szabálykészletek: régi tervben a projekt alapértelmezett szabályaiból lesz az „Alapértelmezett”.
   const ruleSets = (p.ruleSets?.length ? p.ruleSets : defaultRuleSets(p.construction ? cloneConstruction(p.construction) : undefined)).map((r) => ({
     ...r,
@@ -44,13 +51,18 @@ export function normalizeProject(p: Project, materials: Material[], hardware: Ha
         frontEdge: mats.frontEdge ?? mats.edge ?? firstEdge,
       },
       hardware: {
-        hinge: hw.hinge !== undefined ? hw.hinge : defaults.hinge,
-        slide: hw.slide !== undefined ? hw.slide : defaults.slide,
+        hinge: live(hw.hinge, defaults.hinge),
+        slide: live(hw.slide, defaults.slide),
+        // Régebbi tervben nem volt felnyíló: ha van bukóajtó, az alapértelmezett AVENTOS-t kapja.
+        lift: live(hw.lift, c.root && hasFlap(c.root) ? defaults.lift : null),
+        motion: hw.motion !== undefined ? hw.motion : null,
+        insert: hw.insert !== undefined ? hw.insert : null,
+        pocket: hw.pocket !== undefined ? hw.pocket : null,
         shelfSupport: hw.shelfSupport !== undefined ? hw.shelfSupport : defaults.shelfSupport,
         connector: hw.connector !== undefined ? hw.connector : defaults.connector,
         handle: hw.handle !== undefined ? hw.handle : defaults.handle,
         leg: hw.leg !== undefined ? hw.leg : defaults.leg,
-        extras: Array.isArray(hw.extras) ? hw.extras : [],
+        extras: Array.isArray(hw.extras) ? hw.extras.filter((e) => known.has(e.hardwareId) || !removedIds.has(e.hardwareId)) : [],
       },
     };
   });

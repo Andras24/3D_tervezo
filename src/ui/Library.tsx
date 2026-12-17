@@ -1,9 +1,10 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { ColorField, JOINERY_SWATCHES } from './ColorField';
 import { ApiError, libraryApi } from '../api';
 import { prepareTextureImage } from '../library';
 import { HARDWARE_CATEGORIES, uid } from '../model/defaults';
-import type { Hardware, HardwareCategory, Hole, Material, MaterialKind, TextureKind } from '../model/types';
+import { HardwareIcon, specChips } from './HardwareVisual';
+import type { Hardware, HardwareCategory, Hole, Material, MaterialKind, TextureKind, Zone } from '../model/types';
 import { useStore } from '../store';
 import { baseTexture } from '../three/textures';
 import { NumberField, Segmented, SelectField } from './controls';
@@ -58,7 +59,15 @@ function useUsage() {
     for (const c of project.cabinets) {
       new Set(Object.values(c.materials)).forEach(bump);
       const { extras, ...rest } = c.hardware;
-      new Set([...Object.values(rest), ...extras.map((e) => e.hardwareId)]).forEach(bump);
+      // A rekeszenkénti felülírások is használatnak számítanak (különben a csak rekeszben használt
+      // vasalat „nem használtnak” látszana, és törölhető lenne).
+      const zoneIds: (string | null | undefined)[] = [];
+      const walk = (z: Zone) => {
+        if (z.hardware) zoneIds.push(...Object.values(z.hardware));
+        z.split?.children.forEach(walk);
+      };
+      walk(c.root);
+      new Set([...Object.values(rest), ...zoneIds, ...extras.map((e) => e.hardwareId)]).forEach(bump);
     }
     return m;
   }, [project]);
@@ -357,6 +366,9 @@ function HardwareTab() {
   const [draft, setDraft] = useState<Hardware | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [importMsg, setImportMsg] = useState<string | null>(null);
+  const importPrices = useStore((s) => s.importHardwarePrices);
+  const fileRef = useRef<HTMLInputElement>(null);
 
   const list = hardware.filter(
     (h) => !h.orphan && (cat === 'all' || h.category === cat) && h.name.toLowerCase().includes(q.toLowerCase()),
@@ -395,6 +407,32 @@ function HardwareTab() {
           >
             <Icon.plus /> Új
           </button>
+          <button className="btn" onClick={() => fileRef.current?.click()} disabled={busy} title="CSV: cikkszám;ár">
+            Árak CSV
+          </button>
+          <input
+            ref={fileRef}
+            type="file"
+            accept=".csv,text/csv,text/plain"
+            style={{ display: 'none' }}
+            onChange={async (e) => {
+              const file = e.target.files?.[0];
+              if (!file) return;
+              setBusy(true);
+              setError(null);
+              setImportMsg(null);
+              try {
+                const text = await file.text();
+                const r = await importPrices(text);
+                setImportMsg(`Betöltve: ${r.changed} ár frissítve, ${r.matched} tétel érintve. Nem talált: ${r.unmatched.length}.`);
+              } catch (err) {
+                setError(err instanceof Error ? err.message : 'Az árak betöltése nem sikerült.');
+              } finally {
+                setBusy(false);
+                e.target.value = '';
+              }
+            }}
+          />
         </div>
         <div className="cat-filter">
           <button className={cat === 'all' ? 'on' : ''} onClick={() => setCat('all')}>
@@ -410,7 +448,7 @@ function HardwareTab() {
           {list.map((h) => (
             <li key={h.id}>
               <button className={h.id === (draft?.id ?? selId) ? 'on' : ''} onClick={() => setSelId(h.id)}>
-                <span className="hw-badge">{HARDWARE_CATEGORIES.find((c) => c.value === h.category)?.label}</span>
+                {h.manufacturer === 'Blum' ? <HardwareIcon h={h} size={34} /> : <span className="hw-badge">{HARDWARE_CATEGORIES.find((c) => c.value === h.category)?.label}</span>}
                 <span className="lib-item-text">
                   <span>
                     {h.name} {h.isDefault && <small className="default-tag">alap</small>}
@@ -425,6 +463,7 @@ function HardwareTab() {
           ))}
           {list.length === 0 && <li className="muted small pad">Nincs találat.</li>}
         </ul>
+        {importMsg && <p className="muted small pad">{importMsg}</p>}
       </div>
       <div className="lib-form">
         {draft ? (
@@ -508,13 +547,14 @@ function HardwareForm({
         </label>
       </div>
       <div className="grid3">
-        <NumberField label="Ár" unit="Ft" value={draft.price ?? 0} min={0} onChange={(v) => set({ price: v ?? 0 })} />
+        <NumberField label={draft.drawer ? 'Alapár (ha a cikkszámnál nincs)' : 'Ár'} unit="Ft" value={draft.price ?? 0} min={0} onChange={(v) => set({ price: v ?? 0 })} />
         <label className="field">
           <span className="field-label">Egység</span>
           <input value={draft.unit} onChange={(e) => set({ unit: e.target.value })} />
         </label>
-        {draft.category === 'slide' && <NumberField label="Csúszó hossza" value={draft.length ?? 500} min={150} max={900} onChange={(v) => set({ length: v! })} />}
+        {draft.category === 'slide' && !draft.drawer && <NumberField label="Csúszó hossza" value={draft.length ?? 500} min={150} max={900} onChange={(v) => set({ length: v! })} />}
       </div>
+      {draft.drawer && <CodePrices d={draft.drawer} onChange={(drawer) => set({ drawer })} />}
       {draft.category !== 'other' && (
         <label className="check">
           <input type="checkbox" checked={!!draft.isDefault} onChange={(e) => set({ isDefault: e.target.checked })} />
@@ -558,6 +598,7 @@ function HardwareForm({
         <span className="field-label">Megjegyzés</span>
         <input value={draft.note ?? ''} onChange={(e) => set({ note: e.target.value })} />
       </label>
+      {(draft.drawer || draft.lift || draft.motion || (draft.manufacturer === 'Blum' && draft.category === 'hinge')) && <SpecPanel h={draft} />}
       {error && <div className="warning">{error}</div>}
       <div className="form-actions">
         {exists && (
@@ -609,4 +650,121 @@ export function guessCategory(text: string): HardwareCategory {
   if (/láb\b|lábazat|szintező/.test(t)) return 'leg';
   if (/excenter|konfirmát|tipli|összekötő|csavar|minifix/.test(t)) return 'connector';
   return 'other';
+}
+
+/**
+ * Fiókrendszer árai cikkszámonként (Ft/pár): NL-enként a korpuszsín és a káva-készlet, valamint a
+ * hátfal- és előlaprögzítő. Az üres mező 0 Ft (a sínnél az alapár). Árlista CSV-vel is kitölthető.
+ */
+function CodePrices({ d, onChange }: { d: NonNullable<Hardware['drawer']>; onChange: (d: NonNullable<Hardware['drawer']>) => void }) {
+  const setLen = (nl: number, patch: { price?: number; sidePrice?: number }) => onChange({ ...d, lengths: d.lengths.map((l) => (l.nl === nl ? { ...l, ...patch } : l)) });
+  return (
+    <div className="field code-prices">
+      <span className="field-label">Árak cikkszámonként (Ft / pár)</span>
+      <table className="mini">
+        <thead>
+          <tr>
+            <th>NL</th>
+            <th>{d.kind === 'box' ? 'Korpuszsín' : 'Vezetősín'}</th>
+            <th />
+            {d.kind === 'box' && <th>Káva-készlet</th>}
+            {d.kind === 'box' && <th />}
+          </tr>
+        </thead>
+        <tbody>
+          {d.lengths.map((l) => (
+            <tr key={l.nl}>
+              <td>
+                <b>{l.nl}</b>
+              </td>
+              <td className="muted">{l.code}</td>
+              <td>
+                <NumberField value={l.price ?? 0} min={0} unit="Ft" onChange={(v) => setLen(l.nl, { price: v || undefined })} />
+              </td>
+              {d.kind === 'box' && <td className="muted">{l.sideCode ?? '–'}</td>}
+              {d.kind === 'box' && <td>{l.sideCode && <NumberField value={l.sidePrice ?? 0} min={0} unit="Ft" onChange={(v) => setLen(l.nl, { sidePrice: v || undefined })} />}</td>}
+            </tr>
+          ))}
+          {d.backFixing && (
+            <tr>
+              <td colSpan={2}>Hátfalrögzítő</td>
+              <td className="muted">{d.backFixing}</td>
+              <td colSpan={2}>
+                <NumberField value={d.backFixingPrice ?? 0} min={0} unit="Ft" onChange={(v) => onChange({ ...d, backFixingPrice: v || undefined })} />
+              </td>
+            </tr>
+          )}
+          {d.frontFixing && (
+            <tr>
+              <td colSpan={2}>Előlaprögzítő</td>
+              <td className="muted">{d.frontFixing}</td>
+              <td colSpan={2}>
+                <NumberField value={d.frontFixingPrice ?? 0} min={0} unit="Ft" onChange={(v) => onChange({ ...d, frontFixingPrice: v || undefined })} />
+              </td>
+            </tr>
+          )}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
+/** Katalógusos vasalat adatlapja: rajz, fő adatok, NL-hosszak cikkszámmal, felnyíló-változatok. */
+function SpecPanel({ h }: { h: Hardware }) {
+  const d = h.drawer;
+  const l = h.lift;
+  return (
+    <div className="spec-panel">
+      <HardwareIcon h={h} size={96} />
+      <div className="spec-body">
+        <div className="spec-title">
+          {h.manufacturer} {h.id.startsWith('blum:') && <small className="default-tag">katalógus</small>}
+        </div>
+        <div className="spec-chips">
+          {specChips(h).map((c) => (
+            <span key={c} className="spec-chip">
+              {c}
+            </span>
+          ))}
+        </div>
+        {d && (
+          <>
+            <p className="muted small">
+              {d.kind === 'box'
+                ? `Fenéklap: LW − ${d.widthDeduct} × NL − ${d.lengthDeduct} · hátfal: LW − ${d.backWidthDeduct ?? d.widthDeduct} × ${d.backHeight ?? '?'} mm. A fém káva kész termék, nem kerül a szabásjegyzékbe.`
+                : `Fa fiók: belső szélesség LW − ${d.widthDeduct}, hossz NL − ${d.lengthDeduct}.`}{' '}
+              A névleges hosszt (NL) a tervező a korpusz mélységéhez választja.
+            </p>
+            <div className="nl-grid">
+              {d.lengths.map((x) => (
+                <span key={x.nl} title={[x.code, x.sideCode].filter(Boolean).join(' + ')}>
+                  <b>{x.nl}</b>
+                  <small>{x.code}</small>
+                </span>
+              ))}
+            </div>
+          </>
+        )}
+        {l && (
+          <table className="mini">
+            <tbody>
+              {l.variants.map((v) => (
+                <tr key={v.code}>
+                  <td>{v.code}</td>
+                  <td className="muted">{v.lfMin !== undefined ? `LF ${v.lfMin}–${v.lfMax}` : `KH ${v.khMin}–${v.khMax} mm · ${v.fgMin}–${v.fgMax} kg`}</td>
+                </tr>
+              ))}
+              {(l.extras ?? []).map((e) => (
+                <tr key={e.code} className="muted">
+                  <td>{e.code}</td>
+                  <td>+ {e.name}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        )}
+        {l && <p className="muted small">Az erőhordozót a tervező választja a front súlyából: LF = korpuszmagasság (mm) × frontsúly (kg).</p>}
+      </div>
+    </div>
+  );
 }

@@ -1,11 +1,15 @@
 import { create } from 'zustand';
 import { libraryApi } from './api';
 import { loadLocalLibrary, loadServerLibrary, saveLocalLibrary } from './library';
-import { cloneConstruction, defaultHardwareChoice, demoProject, newCabinet, uid } from './model/defaults';
+import { applyPriceCsv } from './model/priceImport';
+import { cloneConstruction, defaultHardwareChoice, demoProject, isRemovedHardware, newCabinet, uid } from './model/defaults';
 import { mergeOrphans, normalizeProject } from './model/normalize';
-import { cloneZone, findParent, findZone, mapZone, mirrorZone } from './model/zones';
-import type { Cabinet, Hardware, Material, PanelShape, Project, RuleSet, Wall, Zone } from './model/types';
+import { cloneZone, findParent, findZone, mapZone, mirrorZone, setZoneFront } from './model/zones';
+import type { ShelfRef } from './model/shelfEdit';
+import type { Cabinet, Hardware, Material, PanelEdgeSide, PanelRole, PanelShape, Project, RuleSet, Wall, Zone } from './model/types';
 import { syncRoomBox } from './model/walls';
+import { constrainCabinet, fitsAt, freeSpot, placeNextTo } from './model/snap';
+import { syncBoard } from './model/board';
 
 export type ViewMode = 'edit' | 'render';
 /** Polyboard-szerű két szerkesztő: helyiség (projekt) és egyetlen szekrény. */
@@ -37,8 +41,13 @@ function loadDocks(): Docks {
 const STORAGE_KEY = 'butortervezo.project.v1';
 const HISTORY_LIMIT = 100;
 
+export type UiMode = 'simple' | 'expert';
+
 interface State {
   project: Project;
+  /** Egyszerű (vezetett, ügyfeleknek) vagy szakértő (Polyboard-szerű) felület. */
+  uiMode: UiMode;
+  setUiMode: (m: UiMode) => void;
   /** A könyvtár (és a megnyitott terv könyvtárban már nem szereplő tételei, orphan jelöléssel). */
   materials: Material[];
   hardware: Hardware[];
@@ -76,8 +85,12 @@ interface State {
   deleteMaterial: (id: string) => Promise<void>;
   saveHardware: (h: Hardware) => Promise<void>;
   deleteHardware: (id: string) => Promise<void>;
+  importHardwarePrices: (csv: string) => Promise<{ matched: number; changed: number; unmatched: string[] }>;
   selectedCabinetId: string | null;
   selectedZoneId: string | null;
+  /** Kijelölt polc / válaszfal (a szekrény szerkesztőben), utólagos mozgatáshoz és törléshez. */
+  selectedShelf: (ShelfRef & { cabinetId: string }) | null;
+  selectShelf: (cabinetId: string, ref: ShelfRef | null) => void;
   /** Szekrény szerkesztőben: az egybevonáshoz kijelölt részek (zónánként). */
   mergeSelection: { zoneId: string; ids: string[] } | null;
   setMergeSelection: (sel: { zoneId: string; ids: string[] } | null) => void;
@@ -85,6 +98,12 @@ interface State {
   bottomTab: BottomTab;
   frontsHidden: boolean;
   doorsOpen: boolean;
+  /** Egyenként kinyitott ajtók / fiókok („szekrényId|lapId” vagy „szekrényId|fiókkulcs”). */
+  openParts: string[];
+  /** A legutóbb rákattintott front (ezen jelenik meg a nyitógomb). */
+  focusFront: string | null;
+  toggleOpenPart: (k: string) => void;
+  setFocusFront: (k: string | null) => void;
   editorMode: EditorMode;
   renderStyle: RenderStyle;
   projection: Projection;
@@ -98,10 +117,38 @@ interface State {
   /** Vasalatok (pántok, polctartók, sínek) megjelenítése 3D-ben. */
   showHardware: boolean;
   toggleHardware: () => void;
+  /** Áttetsző frontok, hogy a pántok, felnyílók és fiókok csukott ajtónál is látsszanak. */
+  hwXray: 'off' | 'selected' | 'all';
+  cycleHwXray: () => void;
+  /** Átlátszó front be / ki (a vasalatok megjelenítését is bekapcsolja). */
+  setHwXray: (v: 'off' | 'selected' | 'all') => void;
   /** Megnyitott lapalak-szerkesztő. */
   shapeEditor: { cabinetId: string; key: string } | null;
+  /** Elölnézeti rajzoló: meglévő szekrény (id) vagy új bútor (null). */
+  sketch: { cabinetId: string | null } | null;
+  openSketch: (cabinetId: string | null | false) => void;
+  /** Sablontár (kész bútorok és saját sablonok). */
+  galleryOpen: boolean;
+  setGalleryOpen: (v: boolean) => void;
+  /** Egy beállítás fölötti egér: ezek a lapok kiemelődnek a 3D-ben. */
+  roleHover: { cabinetId: string; roles: PanelRole[]; zoneId?: string | null } | null;
+  setRoleHover: (h: { cabinetId: string; roles: PanelRole[]; zoneId?: string | null } | null) => void;
+  /** 3D-ben lapra kattintás: a hozzá tartozó beállítás kinyílik, odagördül és felvillan. */
+  sectionFocus: { title: string; tick: number } | null;
+  focusSection: (title: string) => void;
+  /** Tulajdonságok panel füle, ha rekesz is ki van jelölve: a rekesz vagy a teljes szekrény. */
+  inspectorTab: 'zone' | 'cabinet';
+  setInspectorTab: (t: 'zone' | 'cabinet') => void;
+  /** Felosztáskor kerüljön-e lap a részek közé (az eszközszalag és a panel közös beállítása). */
+  splitWithPanel: boolean;
+  setSplitWithPanel: (v: boolean) => void;
   openShapeEditor: (cabinetId: string, key: string | null) => void;
   setPanelShape: (cabinetId: string, key: string, shape: PanelShape | null) => void;
+  /** Laponkénti élzárás: a megadott lapok élzárt oldalai (null = vissza az alap szabályra). */
+  setPanelEdges: (cabinetId: string, edges: Record<string, PanelEdgeSide[] | null>, label?: string) => void;
+  /** Az élzárás-szerkesztőben rámutatott lapok (a 3D nézet kiemeli őket). */
+  edgeHover: { cabinetId: string; keys: string[] } | null;
+  setEdgeHover: (h: { cabinetId: string; keys: string[] } | null) => void;
   /** Kért nézőpont (a jelenet a tick változására áll be). */
   view: { preset: ViewPreset; tick: number };
   zoneClipboard: Zone | null;
@@ -146,6 +193,8 @@ interface State {
   removeCabinet: (id: string) => void;
   updateCabinet: (id: string, patch: Partial<Cabinet>, label?: string) => void;
   updateZone: (cabinetId: string, zoneId: string, fn: (z: Zone) => Zone, label?: string) => void;
+  /** Front módosítása: a takaró (felmenő) és a takart (rész) frontok automatikusan megszűnnek. */
+  updateZoneFront: (cabinetId: string, zoneId: string, fn: (z: Zone) => Zone, label?: string) => void;
   selectParentZone: () => void;
 
   /** Helyiség szerkesztő: kijelölt fal és nyílás. */
@@ -184,19 +233,14 @@ function mapCabinet(p: Project, id: string, fn: (c: Cabinet) => Cabinet): Projec
 }
 
 /** A következő szabad hely a sorban: a jobb szélső korpusz mellé. */
-function nextSlot(p: Project): { x: number; z: number } {
-  if (p.cabinets.length === 0) return { x: 0, z: 0 };
-  const right = p.cabinets.reduce((m, c) => (c.x + c.width > m.x + m.width ? c : m));
-  return { x: right.x + right.width, z: right.z };
-}
-
 const initialLibrary = loadLocalLibrary();
 const initialProject = loadInitial();
 
 /** Terv betöltésekor: a hiányzó mezők pótlása és a pillanatkép-tételek hozzáadása a listákhoz. */
 function prepareProject(p: Project, materials: Material[], hardware: Hardware[]) {
   const mats = mergeOrphans(materials, p.library?.materials);
-  const hw = mergeOrphans(hardware, p.library?.hardware);
+  // A terv pillanatképéből a megszűnt (becsült / CRM-ből átvett) vasalatok nem kerülnek vissza.
+  const hw = mergeOrphans(hardware, p.library?.hardware?.filter((h) => !isRemovedHardware(h)));
   return { project: normalizeProject(p, mats, hw), materials: mats, hardware: hw };
 }
 
@@ -205,8 +249,36 @@ const initial = prepareProject(initialProject, initialLibrary.materials, initial
 /** A folyamatos (húzás közbeni) módosítás felirata a visszavonási listához. */
 let liveLabel = 'Módosítás';
 
+/**
+ * Visszavonás / újra után a kijelölés maradjon érvényes: ha a kijelölt szekrény vagy zóna már
+ * nincs a tervben, a kijelölés törlődik (szekrény szerkesztőből vissza a projekt nézetbe).
+ */
+function validSelection(st: State, p: Project): Partial<State> {
+  const cab = st.selectedCabinetId ? p.cabinets.find((c) => c.id === st.selectedCabinetId) : null;
+  if (st.selectedCabinetId && !cab) {
+    return { selectedCabinetId: null, selectedZoneId: null, shapeEditor: null, ...(st.editorMode === 'cabinet' ? { editorMode: 'project' as const, projection: st.projectProjection } : {}) };
+  }
+  if (cab && st.selectedZoneId && !findZone(cab.root, st.selectedZoneId)) return { selectedZoneId: st.editorMode === 'cabinet' ? cab.root.id : null };
+  const walls = p.room.walls ?? [];
+  const wall = st.selectedWallId ? walls.find((w) => w.id === st.selectedWallId) : null;
+  if (st.selectedWallId && !wall) return { selectedWallId: null, selectedOpeningId: null };
+  if (wall && st.selectedOpeningId && !wall.openings.some((o) => o.id === st.selectedOpeningId)) return { selectedOpeningId: null };
+  return {};
+}
+
 export const useStore = create<State>((set, get) => ({
   project: initial.project,
+  uiMode: localStorage.getItem('butortervezo.uimode') === 'expert' ? 'expert' : 'simple',
+  setUiMode: (uiMode) => {
+    localStorage.setItem('butortervezo.uimode', uiMode);
+    // Egyszerű módban nincs szekrény szerkesztő / helyiség mód: vissza a projekthez.
+    if (uiMode === 'simple') {
+      if (get().editorMode === 'cabinet') get().exitCabinet();
+      else if (get().editorMode === 'room') get().exitRoom();
+    }
+    // Módváltáskor az elrendezés megváltozik: a terv újra középre igazodik.
+    set({ uiMode, fitTick: get().fitTick + 1 });
+  },
   materials: initial.materials,
   hardware: initial.hardware,
   librarySource: 'local',
@@ -300,8 +372,13 @@ export const useStore = create<State>((set, get) => ({
     delete clean.orphan;
     if (get().librarySource === 'server') await libraryApi.saveHardware(clean);
     let list = get().hardware;
-    // Kategóriánként csak egy alapértelmezett lehet.
-    if (clean.isDefault) list = list.map((x) => (x.category === clean.category && x.id !== clean.id && x.isDefault ? { ...x, isDefault: false } : x));
+    // Kategóriánként csak egy alapértelmezett lehet; a szerveren is le kell venni a régiről
+    // (különben újratöltés után több alapértelmezett lenne).
+    if (clean.isDefault) {
+      const demoted = list.filter((x) => x.category === clean.category && x.id !== clean.id && x.isDefault && !x.orphan);
+      if (get().librarySource === 'server') for (const x of demoted) await libraryApi.saveHardware({ ...x, isDefault: false });
+      list = list.map((x) => (demoted.includes(x) ? { ...x, isDefault: false } : x));
+    }
     const hardware = list.some((x) => x.id === h.id) ? list.map((x) => (x.id === h.id ? clean : x)) : [...list, clean];
     set({ hardware });
     if (get().librarySource === 'local') saveLocalLibrary({ materials: get().materials, hardware });
@@ -312,13 +389,35 @@ export const useStore = create<State>((set, get) => ({
     set({ hardware });
     if (get().librarySource === 'local') saveLocalLibrary({ materials: get().materials, hardware });
   },
+  importHardwarePrices: async (csv) => {
+    const result = applyPriceCsv(get().hardware, csv);
+    const changedItems = result.hardware.filter((h, i) => {
+      const prev = get().hardware[i];
+      return JSON.stringify(prev) !== JSON.stringify(h);
+    });
+    if (get().librarySource === 'server') {
+      for (const h of changedItems) {
+        const clean = { ...h };
+        delete clean.orphan;
+        await libraryApi.saveHardware(clean);
+      }
+    }
+    set({ hardware: result.hardware });
+    if (get().librarySource === 'local') saveLocalLibrary({ materials: get().materials, hardware: result.hardware });
+    return { matched: result.matched, changed: result.changed, unmatched: result.unmatched };
+  },
   selectedCabinetId: null,
   selectedZoneId: null,
+  selectedShelf: null,
+  selectShelf: (cabinetId, ref) =>
+    set(ref ? { selectedCabinetId: cabinetId, selectedZoneId: ref.zoneId, selectedShelf: { ...ref, cabinetId } } : { selectedShelf: null }),
   mergeSelection: null,
   viewMode: 'edit',
   bottomTab: 'none',
   frontsHidden: false,
   doorsOpen: false,
+  openParts: [],
+  focusFront: null,
   editorMode: 'project',
   renderStyle: 'solid',
   projection: 'persp',
@@ -327,13 +426,61 @@ export const useStore = create<State>((set, get) => ({
   placeTool: null,
   setPlaceTool: (placeTool) => set({ placeTool }),
   showHardware: localStorage.getItem('butortervezo.hardware3d') !== '0',
+  // Két állapotú kapcsoló (Átlátszó gomb): a régi „csak a kijelöltnél” érték kikapcsoltnak számít.
+  hwXray: localStorage.getItem('butortervezo.hwxray') === 'all' ? 'all' : 'off',
+  cycleHwXray: () => {
+    // Egy gomb a nézetsávon: rejtve → látszik → kijelölt front áttetsző → minden front áttetsző → rejtve.
+    const st = get();
+    const cur = !st.showHardware ? 'hidden' : st.hwXray;
+    const order = ['hidden', 'off', 'selected', 'all'] as const;
+    const next = order[(order.indexOf(cur) + 1) % order.length];
+    if (next === 'hidden') {
+      if (st.showHardware) st.toggleHardware();
+      return;
+    }
+    if (!st.showHardware) st.toggleHardware();
+    localStorage.setItem('butortervezo.hwxray', next);
+    set({ hwXray: next });
+  },
+  setHwXray: (v) => {
+    if (v !== 'off' && !get().showHardware) get().toggleHardware();
+    localStorage.setItem('butortervezo.hwxray', v);
+    set({ hwXray: v });
+  },
   toggleHardware: () => {
     const showHardware = !get().showHardware;
     localStorage.setItem('butortervezo.hardware3d', showHardware ? '1' : '0');
     set({ showHardware });
   },
   shapeEditor: null,
+  sketch: null,
+  openSketch: (cabinetId) => set({ sketch: cabinetId === false ? null : { cabinetId } }),
+  galleryOpen: false,
+  setGalleryOpen: (galleryOpen) => set({ galleryOpen }),
+  roleHover: null,
+  setRoleHover: (roleHover) => set({ roleHover }),
+  sectionFocus: null,
+  focusSection: (title) => set({ sectionFocus: { title, tick: (get().sectionFocus?.tick ?? 0) + 1 } }),
+  inspectorTab: 'zone',
+  setInspectorTab: (inspectorTab) => set({ inspectorTab }),
+  splitWithPanel: false,
+  setSplitWithPanel: (splitWithPanel) => set({ splitWithPanel }),
   openShapeEditor: (cabinetId, key) => set({ shapeEditor: key ? { cabinetId, key } : null }),
+  setPanelEdges: (cabinetId, edges, label) =>
+    get().commit(
+      (p) =>
+        mapCabinet(p, cabinetId, (c) => {
+          const next = { ...(c.edges ?? {}) };
+          for (const [k, v] of Object.entries(edges)) {
+            if (v) next[k] = v;
+            else delete next[k];
+          }
+          return { ...c, edges: Object.keys(next).length ? next : undefined };
+        }),
+      label ?? 'Élzárás',
+    ),
+  edgeHover: null,
+  setEdgeHover: (edgeHover) => set({ edgeHover }),
   setPanelShape: (cabinetId, key, shape) =>
     get().commit((p) =>
       mapCabinet(p, cabinetId, (c) => {
@@ -381,6 +528,7 @@ export const useStore = create<State>((set, get) => ({
       future: [project, ...future],
       pastLabels: pastLabels.slice(0, -1),
       futureLabels: [label, ...futureLabels],
+      ...validSelection(get(), past[past.length - 1]),
     });
   },
   redo: () => {
@@ -393,11 +541,13 @@ export const useStore = create<State>((set, get) => ({
       past: [...past, project],
       pastLabels: [...pastLabels, label],
       futureLabels: futureLabels.slice(1),
+      ...validSelection(get(), future[0]),
     });
   },
 
   selectCabinet: (id) => {
     const st = get();
+    if (st.roleHover) set({ roleHover: null });
     if (st.editorMode === 'room') return;
     if (st.editorMode === 'cabinet') {
       // Szekrény szerkesztőben mindig van kijelölt szekrény; üres kattintás = a teljes belső tér.
@@ -405,18 +555,25 @@ export const useStore = create<State>((set, get) => ({
       if (cab) set({ selectedCabinetId: cab.id, selectedZoneId: cab.root.id });
       return;
     }
-    set({ selectedCabinetId: id, selectedZoneId: null });
+    set({ selectedCabinetId: id, selectedZoneId: null, selectedShelf: null });
   },
-  selectZone: (cabinetId, zoneId) => set({ selectedCabinetId: cabinetId, selectedZoneId: zoneId }),
+  selectZone: (cabinetId, zoneId) =>
+    set({ selectedCabinetId: cabinetId, selectedZoneId: zoneId, selectedShelf: null, roleHover: null, ...(zoneId ? { inspectorTab: 'zone' as const } : {}) }),
   setMergeSelection: (mergeSelection) => set({ mergeSelection }),
   setViewMode: (viewMode) => set({ viewMode }),
   setBottomTab: (bottomTab) => set({ bottomTab }),
   toggleFronts: () => set({ frontsHidden: !get().frontsHidden }),
-  toggleDoors: () => set({ doorsOpen: !get().doorsOpen }),
+  toggleDoors: () => set({ doorsOpen: !get().doorsOpen, openParts: [] }),
+  toggleOpenPart: (k) => {
+    const cur = get().openParts;
+    set({ openParts: cur.includes(k) ? cur.filter((x) => x !== k) : [...cur, k] });
+  },
+  setFocusFront: (focusFront) => set({ focusFront }),
   enterCabinet: (id) => {
     const cid = id ?? get().selectedCabinetId ?? get().project.cabinets[0]?.id;
     const cab = get().project.cabinets.find((c) => c.id === cid);
-    if (!cab) return;
+    // Önálló bútorlapnak nincs belső kialakítása: nincs szekrény szerkesztő.
+    if (!cab || cab.board) return;
     const st = get();
     // A Polyboard szekrény szerkesztője 2D szembőlnézettel nyílik; a térhatású kép az előnézet ablakban marad.
     set({
@@ -460,7 +617,7 @@ export const useStore = create<State>((set, get) => ({
     const { selectedCabinetId, selectedZoneId, zoneClipboard } = get();
     if (!selectedCabinetId || !selectedZoneId || !zoneClipboard) return;
     // A beillesztett zóna megtartja a cél azonosítóját, a belseje friss azonosítókat kap.
-    get().updateZone(selectedCabinetId, selectedZoneId, (z) => ({ ...cloneZone(zoneClipboard, () => uid('z')), id: z.id }), 'Zóna beillesztése');
+    get().updateZoneFront(selectedCabinetId, selectedZoneId, (z) => ({ ...cloneZone(zoneClipboard, () => uid('z')), id: z.id }), 'Zóna beillesztése');
   },
   clearZone: () => {
     const { selectedCabinetId, selectedZoneId } = get();
@@ -469,11 +626,11 @@ export const useStore = create<State>((set, get) => ({
   },
   mirrorCabinet: (id) => get().commit((p) => mapCabinet(p, id, (c) => ({ ...c, root: mirrorZone(c.root) })), 'Tükrözés'),
   rotateCabinet: (id, delta) =>
-    get().commit((p) => mapCabinet(p, id, (c) => ({ ...c, rotation: (((c.rotation + delta) % 360) + 360) % 360 })), 'Forgatás'),
+    get().commit((p) => mapCabinet(p, id, (c) => constrainCabinet(c, { ...c, rotation: (((c.rotation + delta) % 360) + 360) % 360 }, p.room)), 'Forgatás'),
 
   addCabinet: (preset = {}) => {
-    const slot = nextSlot(get().project);
     const p0 = get().project;
+    const slot = { x: 0, z: 0 };
     const rs = p0.ruleSets?.find((r) => r.id === p0.defaultRuleSetId) ?? p0.ruleSets?.[0];
     const c = newCabinet({
       ...slot,
@@ -482,25 +639,30 @@ export const useStore = create<State>((set, get) => ({
       ...(rs ? { construction: cloneConstruction(rs.construction), ruleSetId: rs.id } : {}),
       ...preset,
     });
+    if (c.board) Object.assign(c, syncBoard(c, get().materials), { name: preset.name ?? 'Bútorlap' });
+    // Hely nélkül: az első szabad hely a meglévők mellett, a helyiségen belül.
+    if (preset.x === undefined || preset.z === undefined) Object.assign(c, freeSpot(c, p0.cabinets, p0.room));
     get().commit((p) => ({ ...p, cabinets: [...p.cabinets, c] }), 'Új szekrény');
     set({ selectedCabinetId: c.id, selectedZoneId: null, fitTick: get().fitTick + 1 });
   },
   duplicateCabinet: (id) => {
     const src = get().project.cabinets.find((c) => c.id === id);
     if (!src) return;
-    const slot = nextSlot(get().project);
     const c: Cabinet = {
       ...src,
       id: uid('c'),
       name: `${src.name} másolat`,
-      x: slot.x,
-      z: src.z,
       materials: { ...src.materials },
       construction: cloneConstruction(src.construction),
       parts: { ...src.parts },
       hardware: { ...src.hardware, extras: src.hardware.extras.map((e) => ({ ...e, id: uid('x') })) },
       root: cloneZone(src.root, () => uid('z')),
     };
+    // A másolat közvetlenül az eredeti mellé kerül (jobbra, ha ott nincs hely, balra / szabad helyre).
+    const p0 = get().project;
+    const right = placeNextTo(src, 'right', src.width);
+    const left = placeNextTo(src, 'left', src.width);
+    Object.assign(c, fitsAt(c, right.x, right.z, p0.cabinets, p0.room) ? right : fitsAt(c, left.x, left.z, p0.cabinets, p0.room) ? left : freeSpot(c, p0.cabinets, p0.room));
     get().commit((p) => ({ ...p, cabinets: [...p.cabinets, c] }), 'Duplikálás');
     set({ selectedCabinetId: c.id, selectedZoneId: null });
   },
@@ -508,9 +670,21 @@ export const useStore = create<State>((set, get) => ({
     get().commit((p) => ({ ...p, cabinets: p.cabinets.filter((c) => c.id !== id) }), 'Szekrény törlése');
     set({ selectedCabinetId: null, selectedZoneId: null, editorMode: 'project' });
   },
-  updateCabinet: (id, patch, label = 'Szekrény módosítása') => get().commit((p) => mapCabinet(p, id, (c) => ({ ...c, ...patch })), label),
+  updateCabinet: (id, patch, label = 'Szekrény módosítása') =>
+    get().commit(
+      (p) =>
+        mapCabinet(p, id, (c) => {
+          const n = syncBoard({ ...c, ...patch }, get().materials);
+          // Hely, forgatás vagy alapterület változásakor a falakon belül marad.
+          const geo = 'x' in patch || 'z' in patch || 'rotation' in patch || 'width' in patch || 'depth' in patch || 'board' in patch || 'materials' in patch;
+          return geo ? constrainCabinet(c, n, p.room) : n;
+        }),
+      label,
+    ),
   updateZone: (cabinetId, zoneId, fn, label = 'Zóna módosítása') =>
     get().commit((p) => mapCabinet(p, cabinetId, (c) => ({ ...c, root: mapZone(c.root, zoneId, fn) })), label),
+  updateZoneFront: (cabinetId, zoneId, fn, label = 'Front módosítása') =>
+    get().commit((p) => mapCabinet(p, cabinetId, (c) => ({ ...c, root: setZoneFront(c.root, zoneId, fn) })), label),
   selectParentZone: () => {
     const { selectedCabinetId, selectedZoneId, project } = get();
     const cab = project.cabinets.find((c) => c.id === selectedCabinetId);

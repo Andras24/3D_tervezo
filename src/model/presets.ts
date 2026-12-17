@@ -1,5 +1,7 @@
 import { cloneConstruction, newZone } from './defaults';
+import { drawerStack } from './zones';
 import type { Cabinet, Zone } from './types';
+import { BOARD_KINDS } from './board';
 
 export interface Preset {
   key: string;
@@ -23,7 +25,7 @@ export const PRESETS: Preset[] = [
     key: 'base-drawers',
     label: 'Alsó, fiókos',
     hint: '3 fiók',
-    make: () => ({ name: 'Alsó fiókos', root: leaf({ front: { type: 'drawers', count: 3 } }) }),
+    make: () => ({ name: 'Alsó fiókos', root: drawerStack(leaf(), 3) }),
   },
   {
     key: 'base-combo',
@@ -57,7 +59,7 @@ export const PRESETS: Preset[] = [
     label: 'Magas szekrény',
     hint: '600 × 2100 × 580',
     make: () => {
-      const bottom = leaf({ front: { type: 'drawers', count: 2 } });
+      const bottom = drawerStack(leaf(), 2);
       const top = leaf({ shelves: 4, front: { type: 'door-left', count: 0 } });
       return {
         name: 'Magas',
@@ -86,6 +88,12 @@ export const PRESETS: Preset[] = [
         },
       };
     },
+  },
+  {
+    key: 'board',
+    label: 'Bútorlap',
+    hint: 'önálló lap: polc, munkalap, takaró',
+    make: () => BOARD_KINDS[0].make(),
   },
   {
     key: 'empty',
