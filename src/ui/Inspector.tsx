@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
+import { HingePathPreview } from './HingePathPreview';
 import { HARDWARE_CATEGORIES, newZone, uid } from '../model/defaults';
 import { buildCabinet, childSizes, zoneFrontHeights } from '../model/geometry';
 import type { Cabinet, FrontType, Hardware, HardwareChoice, Room, Zone, ZoneBox } from '../model/types';
@@ -1157,6 +1158,7 @@ function HardwarePicker({ cab, keys, extras = true, zone, scope = 'cabinet' }: {
               {key === 'slide' && sel && usedFor(key, shown) && <RaiseChips h={sel} onPick={(id) => setChoice('slide', id)} />}
               {key === 'slide' && sel?.drawer?.lengths.length && usedFor(key, shown) ? <NlChips h={sel} choice={shownChoice} avail={nlAvail(shown)} onPick={(v) => setChoice('slideNl', v)} /> : null}
               {key === 'handle' && shown && <HandlePlaceBlock cab={cab} zone={scope === 'zone' ? zone : undefined} handleId={shown} />}
+              {key === 'hinge' && sel && usedFor(key, shown) && <HingePathPreview h={sel} />}
               {key === 'hinge' && plate && <p className="hw-note">Szerelőtalp: pántonként 1 db {plate.name.replace(/^Blum /, '')} – a vasalatlista automatikusan számolja.</p>}
               {rich && <HardwareInfo h={sel!} cab={cab} geo={geo} onPick={(id) => setChoice(key, id)} />}
             </div>

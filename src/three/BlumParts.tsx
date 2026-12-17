@@ -90,7 +90,7 @@ export function HingeSet({ panel, hinge, count, part = 'all', color }: { panel: 
           <group key={i} position={[cx * MM, cy * MM, zIn * MM]}>
             {cad ? (
               <CadSafe fallback={proc}>
-                <CadHinge code={cad} plate={plate} top={top} sign={sign} part={part} tint={color ? { hex: color.hex, metal: color.metal } : undefined} pivot={top ? [0, 22.5, 0] : [sign * 22.5, 0, 0]} />
+                <CadHinge code={cad} plate={plate} top={top} sign={sign} part={part} tint={color ? { hex: color.hex, metal: color.metal } : undefined} />
               </CadSafe>
             ) : (
               proc

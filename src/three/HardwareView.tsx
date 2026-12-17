@@ -4,6 +4,7 @@ import { panelPlane } from '../model/shape';
 import { useFrame } from '@react-three/fiber';
 import { useRef } from 'react';
 import * as THREE from 'three';
+import { CUP_FROM_EDGE, hingeAt, type HingeMotion } from '../model/hingePath';
 import type { HandlePlace, Cabinet, DrawerSystem, Hardware, LiftSystem, Material, Panel } from '../model/types';
 import { BLUM3D, hasBlum3d } from '../model/blum3d';
 import { CadSafe } from './BlumCad';
@@ -413,6 +414,7 @@ export function LiftFront({
   upper,
   open,
   angle,
+  motion,
   children,
 }: {
   panel: Panel;
@@ -421,6 +423,8 @@ export function LiftFront({
   open: boolean;
   /** Nyitási szög fokban (billenő típusnál). */
   angle: number;
+  /** Pántos billenő frontnál a pánt valós nyitási pályája (függőleges síkban). */
+  motion?: HingeMotion;
   children: React.ReactNode;
 }) {
   const ref = useRef<THREE.Group>(null);
@@ -457,6 +461,12 @@ export function LiftFront({
       y = up - lu * Math.cos(a);
       z = pz + lu * Math.sin(a);
       rx = a;
+    } else if (motion) {
+      // A pánt pályája a csésze közepe körül (22,5 mm-re a felső éltől), a csuklókarok eltolásával.
+      const pose = hingeAt(motion, Math.min(angle, motion.max) * k);
+      rx = -THREE.MathUtils.degToRad(pose.theta);
+      y = py - CUP_FROM_EDGE + pose.du + CUP_FROM_EDGE * Math.cos(rx);
+      z = pz + pose.dw + CUP_FROM_EDGE * Math.sin(rx);
     } else {
       rx = -THREE.MathUtils.degToRad(angle) * k;
     }

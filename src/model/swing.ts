@@ -1,6 +1,7 @@
 import { inPoly, roomPolygons } from './snap';
 import type { Pt } from './walls';
 import type { Cabinet, Panel, Room } from './types';
+import { CUP_FROM_EDGE, doorPointAt, hingeAt, type HingeMotion } from './hingePath';
 
 /**
  * Nyitás a helyiség falaiig: az ajtó szabad éle, illetve a fiókelő nem mehet át a falon. A
@@ -17,24 +18,30 @@ const inside = (p: Pt, polys: Pt[][]) => !polys.length || polys.some((poly) => i
 
 /**
  * Az ajtó legnagyobb nyitásszöge (fok) a `want` szögig, amíg a szabad éle (és az ajtó lapja) a
- * helyiségben marad. Felső pántos (bukó) ajtónál nem korlátoz.
+ * helyiségben marad. Ha a pánt pályája (`motion`) adott, az ajtó a valós nyitási íven mozog (a
+ * 155° / 170°-os pánt messze előre tolja az ajtót), különben a pánt felőli belső éle körül fordul.
+ * Felső pántos (bukó) ajtónál nem korlátoz.
  */
-export function doorMaxAngle(cab: Cabinet, p: Panel, want: number, room: Room | null): number {
+export function doorMaxAngle(cab: Cabinet, p: Panel, want: number, room: Room | null, motion?: HingeMotion): number {
   if (p.hinge !== 'left' && p.hinge !== 'right') return want;
   const polys = roomPolygons(room);
   if (!polys.length) return want;
   const [cx, , cz] = p.center;
   const [sx, , sz] = p.size;
   const sign = p.hinge === 'right' ? 1 : -1;
-  const px = cx + (sign * sx) / 2;
-  const pz = cz - sz / 2;
-  // Az ajtó pontjai a forgáspont körül (csukott állás): a szabad él és két köztes pont, elöl-hátul.
+  // Az ajtó pontjai csukott állásban: a szabad él és két köztes pont, elöl-hátul.
   const pts: [number, number][] = [];
-  for (const f of [0.5, 0.8, 1]) for (const t of [0, sz]) pts.push([-sign * sx * f, t]);
-  const ok = (deg: number) => {
+  for (const f of [0.5, 0.8, 1]) for (const t of [0, sz]) pts.push([cx + sign * sx / 2 - sign * sx * f, cz - sz / 2 + t]);
+  const cup: [number, number] = [cx + sign * (sx / 2 - CUP_FROM_EDGE), cz - sz / 2];
+  const pivot: [number, number] = [cx + (sign * sx) / 2, cz - sz / 2];
+  const at = (deg: number, q: [number, number]): [number, number] => {
+    if (motion) return doorPointAt(hingeAt(motion, deg), sign, cup, q);
     const th = sign * ((deg * Math.PI) / 180);
-    return pts.every(([x, z]) => inside(toWorld(cab, px + x * Math.cos(th) + z * Math.sin(th), pz - x * Math.sin(th) + z * Math.cos(th)), polys));
+    const x = q[0] - pivot[0];
+    const z = q[1] - pivot[1];
+    return [pivot[0] + x * Math.cos(th) + z * Math.sin(th), pivot[1] - x * Math.sin(th) + z * Math.cos(th)];
   };
+  const ok = (deg: number) => pts.every((q) => inside(toWorld(cab, ...at(deg, q)), polys));
   if (!ok(0)) return want; // már csukva is kint van: nem korlátozunk
   let best = 0;
   for (let d = 2; d <= want; d += 2) {

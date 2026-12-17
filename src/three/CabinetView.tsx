@@ -16,7 +16,8 @@ import { doorHingeCount, frontHasHandle, innerHandleOf } from '../model/hardware
 import { effectiveChoice } from '../model/hwChoice';
 import { DrawerRunners, DrillMarks, Handle, LiftArm, LiftFront, LiftHousings, ShelfSupports, TipOnUnits } from './HardwareView';
 import { AccessoryModels, DrawerInserts, DrawerSides, drawerMetalMaterial, HingeSet, MotionUnits, PocketDoor, PocketHousings, UnderRails, type HingePart } from './BlumParts';
-import { DoorSwing } from './BlumCad';
+import { DoorSwing, type DoorSwingState } from './BlumCad';
+import { CUP_FROM_EDGE, hingeAt, hingeClearAngle, hingeMotion, type HingeMotion } from '../model/hingePath';
 import { choiceColor } from '../model/blumColors';
 import { doorMaxAngle, drawerMaxTravel } from '../model/swing';
 import { drawerGallery } from '../model/drawerGallery';
@@ -148,8 +149,14 @@ export const CabinetView = memo(function CabinetView({ cab, materials }: Props) 
     if (m?.system !== 'tip-on' || p.role !== 'door' || p.lift === 'hf-upper') return false;
     return p.hinge === 'top' ? !!liftOf(p) && m.appliesTo.includes('lift') : p.hinge !== 'slide' && m.appliesTo.includes('door') && !pocketOf(p);
   });
-  // Nyitásszög a pánt nevéből (pl. „155°”; a szögpánt „+30°” jelölése nem nyitásszög), különben 100°.
-  const hingeAngleOf = (p: Panel) => Math.min(170, Number(/(?<![+\u2212\u2013-])\b(\d{2,3})°/.exec(hw(chOf(p).hinge)?.name ?? '')?.[1] ?? 100));
+  // A pánt valós nyitási pályája (CAD-ből), a névleges nyitásszöggel (pl. 110°, 155°, 170°).
+  const hingeMotionOf = (p: Panel) => hingeMotion(hw(chOf(p).hinge) ?? { code: '', name: 'Pánt 110°' });
+  // A nézet legfeljebb addig nyit, amíg az ajtó nem ér a korpuszoldalba (110°-os pánt, vastag ajtó).
+  const doorOpenAngle = (p: Panel) => {
+    const m = hingeMotionOf(p);
+    const clear = hingeClearAngle(m, tCarcass, p.size[2], cab.construction.frontMount === 'inset');
+    return clear >= m.max * 0.8 ? clear : m.max;
+  };
   const handleOf = (p: Panel) => {
     const ch = chOf(p);
     if (!showHardware || !ch.handle || !frontHasHandle(p, liftOf(p), motionOf(p), pocketOf(p), innerHandleOf(cab, p))) return null;
@@ -311,6 +318,7 @@ export const CabinetView = memo(function CabinetView({ cab, materials }: Props) 
                   open={isOpen(p)}
                   closeDelay={doorCloseDelay(p)}
                   angle={liftOf(p)?.angle || 75}
+                  motion={chOf(p).hinge && doorHingeCount(p, liftOf(p), pocketOf(p)) > 0 ? hingeMotionOf(p) : undefined}
                   upper={p.lift === 'hf-lower' ? flaps.find((q) => q.lift === 'hf-upper' && q.zoneId === p.zoneId) : undefined}
                 >
                   <PanelMesh panel={p} materials={materials} edit={edit} style={frontStyle} highlight={selected && !cabinetMode} onClick={(e) => onPanelClick(e, p)} local />
@@ -328,7 +336,7 @@ export const CabinetView = memo(function CabinetView({ cab, materials }: Props) 
                   <>
                   {/* A pántkar és a szerelőtalp a korpuszon marad, a csésze az ajtóval nyílik. */}
                   <group position={[p.center[0] * MM, p.center[1] * MM, p.center[2] * MM]}>{hingesOf(p, 'carcass')}</group>
-                  <Door panel={p} open={isOpen(p)} closeDelay={doorCloseDelay(p)} angle={doorMaxAngle(cab, p, Math.min(130, hingeAngleOf(p)), room)}>
+                  <Door panel={p} open={isOpen(p)} closeDelay={doorCloseDelay(p)} angle={doorMaxAngle(cab, p, doorOpenAngle(p), room, hingeMotionOf(p))} motion={hingeMotionOf(p)}>
                     <PanelMesh panel={p} materials={materials} edit={edit} style={frontStyle} highlight={selected && !cabinetMode} onClick={(e) => onPanelClick(e, p)} local />
                     {hingesOf(p)}
                     {handleOf(p)}
@@ -461,39 +469,44 @@ function SlideX({ open: want, distance, closeDelay = 0, children }: { open: bool
   return <group ref={ref}>{children}</group>;
 }
 
-/** Ajtó a pántja körül forgatva. A gyerek PanelMesh 'local' módban a forgáspont körül rajzol. */
-function Door({ panel, open: want, angle = 100, closeDelay = 0, children }: { panel: Panel; open: boolean; angle?: number; closeDelay?: number; children: React.ReactNode }) {
+/**
+ * Nyíló ajtó a pánt valós nyitási pályáján (hingePath): a rejtett pánt csuklókarjai miatt az ajtó
+ * nem egy tengely körül fordul, hanem közben el is mozdul – 110°-nál alig, 155° / 170°-nál messze
+ * előre. Egy paraméter (0 → 1) csillapítva fut, az ajtó helyzete a táblázatból jön. A gyerekek az
+ * ajtó középpontja körüli helyi koordinátákban rajzolnak.
+ */
+function Door({ panel, open: want, angle = 100, motion, closeDelay = 0, children }: { panel: Panel; open: boolean; angle?: number; motion: HingeMotion; closeDelay?: number; children: React.ReactNode }) {
   const ref = useRef<THREE.Group>(null);
   const open = useDelayed(want, 0, closeDelay);
+  const t = useRef(0);
+  const state = useRef<DoorSwingState>({ deg: 0, motion });
+  state.current.motion = motion;
   const [cx, cy, cz] = panel.center;
   const [sx, sy, sz] = panel.size;
-  let pivot: [number, number, number];
-  let offset: [number, number, number];
-  if (panel.hinge === 'right') {
-    pivot = [cx + sx / 2, cy, cz - sz / 2];
-    offset = [-sx / 2, 0, sz / 2];
-  } else if (panel.hinge === 'top') {
-    pivot = [cx, cy + sy / 2, cz - sz / 2];
-    offset = [0, -sy / 2, sz / 2];
-  } else {
-    pivot = [cx - sx / 2, cy, cz - sz / 2];
-    offset = [sx / 2, 0, sz / 2];
-  }
+  const top = panel.hinge === 'top';
+  const sign = panel.hinge === 'right' ? 1 : -1;
+  // A csésze közepe (az ajtó belső síkján) az ajtó középpontjához képest: a pálya referenciapontja.
+  const K: [number, number, number] = top ? [0, sy / 2 - CUP_FROM_EDGE, -sz / 2] : [sign * (sx / 2 - CUP_FROM_EDGE), 0, -sz / 2];
   useFrame((_, dt) => {
-    if (!ref.current) return;
-    // Nagy nyitásszögű pántnál (155°, 170°) is legfeljebb ~130°-ig nyitjuk, hogy a nézet áttekinthető maradjon.
-    const target = open ? THREE.MathUtils.degToRad(Math.min(130, angle)) * (panel.hinge === 'top' ? 0.75 : 1) : 0;
-    if (panel.hinge === 'top') {
-      ref.current.rotation.x = THREE.MathUtils.damp(ref.current.rotation.x, -target, 7, dt);
+    const g = ref.current;
+    if (!g) return;
+    t.current = THREE.MathUtils.damp(t.current, open ? 1 : 0, 7, dt);
+    if (t.current < 1e-4) t.current = 0;
+    const pose = hingeAt(motion, t.current * Math.min(angle, motion.max));
+    state.current.deg = pose.theta;
+    const th = THREE.MathUtils.degToRad(pose.theta);
+    if (top) {
+      g.position.set((cx + K[0]) * MM, (cy + K[1] + pose.du) * MM, (cz + K[2] + pose.dw) * MM);
+      g.rotation.set(-th, 0, 0);
     } else {
-      const sign = panel.hinge === 'right' ? 1 : -1;
-      ref.current.rotation.y = THREE.MathUtils.damp(ref.current.rotation.y, sign * target, 7, dt);
+      g.position.set((cx + K[0] + sign * pose.du) * MM, (cy + K[1]) * MM, (cz + K[2] + pose.dw) * MM);
+      g.rotation.set(0, sign * th, 0);
     }
   });
   return (
-    <DoorSwing.Provider value={ref}>
-      <group ref={ref} position={[pivot[0] * MM, pivot[1] * MM, pivot[2] * MM]}>
-        <group position={[offset[0] * MM, offset[1] * MM, offset[2] * MM]}>{children}</group>
+    <DoorSwing.Provider value={state}>
+      <group ref={ref} position={[(cx + K[0]) * MM, (cy + K[1]) * MM, (cz + K[2]) * MM]}>
+        <group position={[-K[0] * MM, -K[1] * MM, -K[2] * MM]}>{children}</group>
       </group>
     </DoorSwing.Provider>
   );

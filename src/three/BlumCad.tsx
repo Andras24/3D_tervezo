@@ -4,6 +4,7 @@ import { Component, createContext, Suspense, useContext, useMemo, useRef, type R
 import * as THREE from 'three';
 import { BLUM3D, blum3dUrl, hasBlum3d } from '../model/blum3d';
 import type { DrawerSystem } from '../model/types';
+import { hingeAt, hingeCupFrame, type HingeMotion } from '../model/hingePath';
 
 /**
  * A Blum hivatalos CAD modelljei (GLB, public/blum3d) a tervezőben. Ha egy cikkszámhoz nincs
@@ -91,7 +92,7 @@ function tinted(obj: THREE.Object3D, tint?: CadTint): THREE.Object3D {
 }
 
 /** Egy cikkszám modellje a Blum keretében (méterben); `part`: a pántnál 'door' (csésze), 'link' (csuklókarok) vagy 'carcass' (kar). */
-export function CadModel({ code, part, tint }: { code: string; part?: 'door' | 'link' | 'carcass'; tint?: CadTint }) {
+export function CadModel({ code, part, tint }: { code: string; part?: string; tint?: CadTint }) {
   const { scene } = useGLTF(blum3dUrl(code));
   const obj = useMemo(() => {
     const o = part ? scene.getObjectByName(part) : scene;
@@ -101,61 +102,102 @@ export function CadModel({ code, part, tint }: { code: string; part?: 'door' | '
   return <primitive object={obj} />;
 }
 
-/** A pánt CAD keretében a csésze közepe (x, mm): a korpuszoldal belső síkjától befelé 6,4 mm. */
+/** Alapértelmezett csészeközép a pánt CAD keretében (x, mm), ha a cikkszámhoz nincs kinematikai adat. */
 const CUP_X = -6.4;
-/** Az ajtó belső síkja a pánt CAD keretében (z, mm): a talp közepétől 37 mm-re előre. */
+/** Alapértelmezett ajtósík a pánt CAD keretében (z, mm). */
 const DOOR_Z = 37;
 
 /**
- * A nyíló ajtó forgó csoportja (a CabinetView Door komponense adja): a pánt csuklókarjai ebből
- * számolják a saját, félszögű állásukat.
+ * A nyíló ajtó pillanatnyi állása (a CabinetView Door komponense frissíti képkockánként): a pánt
+ * csuklókarjai ebből veszik a saját helyzetüket a valós nyitási pálya táblázatából.
  */
-export const DoorSwing = createContext<RefObject<THREE.Group | null> | null>(null);
+export interface DoorSwingState {
+  /** Az ajtó elfordulása (fok). */
+  deg: number;
+  motion: HingeMotion;
+}
+export const DoorSwing = createContext<RefObject<DoorSwingState> | null>(null);
 
 /**
- * A csuklókarok az ajtó szögének felével fordulnak (a kar a korpuszon áll, a csésze az ajtóval
- * fordul, a kettőt összekötő karok köztes állásban vannak). `pivot`: az ajtó forgástengelye a
- * pánt csoportjában (mm), `axis`: y (oldalsó pánt) vagy x (felső pánt).
+ * Egy csuklókar a valós pálya szerint, a csésze CAD keretében: a karnak a csészéhez viszonyított
+ * helyzete (forgás a csésze közepe körül + eltolás) a táblázatból, az ajtó pillanatnyi szögénél.
  */
-function HalfSwing({ pivot, axis, children }: { pivot: [number, number, number]; axis: 'x' | 'y'; children: ReactNode }) {
+function LinkSwing({ index, cup, children }: { index: number; cup: [number, number]; children: ReactNode }) {
   const door = useContext(DoorSwing);
-  const ref = useRef<THREE.Group>(null);
+  const pos = useRef<THREE.Group>(null);
+  const rot = useRef<THREE.Group>(null);
   useFrame(() => {
-    if (!ref.current || !door?.current) return;
-    ref.current.rotation[axis] = -door.current.rotation[axis] / 2;
+    const s = door?.current;
+    if (!s || !pos.current || !rot.current) return;
+    const l = hingeAt(s.motion, s.deg).links[index];
+    if (!l) return;
+    pos.current.position.set((cup[0] + l[1]) * MM, 0, (cup[1] + l[2]) * MM);
+    rot.current.rotation.y = l[0];
   });
   return (
-    <group position={[pivot[0] * MM, pivot[1] * MM, pivot[2] * MM]}>
-      <group ref={ref}>
-        <group position={[-pivot[0] * MM, -pivot[1] * MM, -pivot[2] * MM]}>{children}</group>
+    <group ref={pos} position={[cup[0] * MM, 0, cup[1] * MM]}>
+      <group ref={rot}>
+        <group position={[-cup[0] * MM, 0, -cup[1] * MM]}>{children}</group>
       </group>
     </group>
   );
 }
 
+/** A GLB csuklókar-csomópontjainak száma (link0, link1, …); régi modellnél 0 (egy közös 'link'). */
+function useLinkCount(code: string): number {
+  const { scene } = useGLTF(blum3dUrl(code));
+  return useMemo(() => {
+    let n = 0;
+    while (scene.getObjectByName(`link${n}`)) n++;
+    return n;
+  }, [scene]);
+}
+
 /**
  * Egy pánt a CAD modellből, a csésze közepéhez (az ajtó belső síkján) igazítva, az ajtó helyi
  * koordinátáiban. Oldalsó pántnál `sign` az ajtó éle felé mutat; felső pántnál (lap) x↔y csere.
- * 'door': a csésze (az ajtóval fordul) és a csuklókarok (félszögben), 'carcass': a kar és a talp.
+ * 'door': a csésze (az ajtóval mozog) és a csuklókarok (a valós pálya szerint), 'carcass': a kar
+ * és a talp (a korpuszon marad). A csésze helyét és a szögpánt dőlését a kinematikai tábla adja.
  */
-export function CadHinge({ code, plate, top, sign, part, tint, pivot }: { code: string; plate?: string; top: boolean; sign: number; part: 'door' | 'carcass' | 'all'; tint?: CadTint; pivot?: [number, number, number] }) {
+export function CadHinge({ code, plate, top, sign, part, tint }: { code: string; plate?: string; top: boolean; sign: number; part: 'door' | 'carcass' | 'all'; tint?: CadTint }) {
+  const cf = hingeCupFrame(code) ?? { x: CUP_X, z: DOOR_Z, tilt: 0 };
   const m = useMemo(() => {
+    // A csésze kerete: e az ajtó síkjában (a pánt felőli él felé), n az ajtóra merőlegesen előre.
+    const a = (cf.tilt * Math.PI) / 180;
+    const n = [Math.sin(a), Math.cos(a)];
+    const e = [n[1], -n[0]];
+    const ec = (e[0] * cf.x + e[1] * cf.z) * MM;
+    const nc = (n[0] * cf.x + n[1] * cf.z) * MM;
     const t = new THREE.Matrix4();
-    if (top) t.set(0, 1, 0, 0, 1, 0, 0, -CUP_X * MM, 0, 0, 1, -DOOR_Z * MM, 0, 0, 0, 1);
-    else t.set(sign, 0, 0, -sign * CUP_X * MM, 0, 1, 0, 0, 0, 0, 1, -DOOR_Z * MM, 0, 0, 0, 1);
+    if (top) t.set(0, 1, 0, 0, e[0], 0, e[1], -ec, n[0], 0, n[1], -nc, 0, 0, 0, 1);
+    else t.set(sign * e[0], 0, sign * e[1], -sign * ec, 0, 1, 0, 0, n[0], 0, n[1], -nc, 0, 0, 0, 1);
     return t;
-  }, [top, sign]);
+  }, [top, sign, cf.x, cf.z, cf.tilt]);
+  const links = useLinkCount(code);
+  const swing = useContext(DoorSwing);
   const htint = tint ? { ...tint, mode: 'light' as const } : undefined;
   const frame = (children: ReactNode) => (
     <group matrix={m} matrixAutoUpdate={false}>
       {children}
     </group>
   );
+  // A csuklókarok: az ajtóval mozgó részben a táblázat szerint; álló (csukott) pántnál a CAD helyzetben.
+  const linkParts =
+    links > 0
+      ? Array.from({ length: links }, (_, i) =>
+          part === 'door' && swing ? (
+            <LinkSwing key={i} index={i} cup={[cf.x, cf.z]}>
+              <CadModel code={code} part={`link${i}`} tint={htint} />
+            </LinkSwing>
+          ) : (
+            <CadModel key={i} code={code} part={`link${i}`} tint={htint} />
+          ),
+        )
+      : <CadModel code={code} part="link" tint={htint} />;
   return (
     <>
       {part !== 'carcass' && frame(<CadModel code={code} part="door" tint={htint} />)}
-      {part !== 'carcass' &&
-        (part === 'door' && pivot ? <HalfSwing pivot={pivot} axis={top ? 'x' : 'y'}>{frame(<CadModel code={code} part="link" tint={htint} />)}</HalfSwing> : frame(<CadModel code={code} part="link" tint={htint} />))}
+      {part !== 'carcass' && frame(<>{linkParts}</>)}
       {part !== 'door' &&
         frame(
           <>

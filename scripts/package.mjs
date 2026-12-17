@@ -4,7 +4,19 @@ import { cpSync, mkdirSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 // Ebben a kiadásban mit kell feltölteni / lefuttatni (minden kiadásnál frissítendő).
-const MOST = `LEGÚJABB FRISSÍTÉS (2026-12-17: Blum CAD-ellenőrzés, teszt vasalatok törlése)
+const MOST = `LEGÚJABB FRISSÍTÉS (2026-12-17 b: a pántok valós nyitási íve)
+- Az ajtók a pánt valódi mozgását követik, a Blum CAD modellekből kiszámolt csuklómechanizmus
+  szerint: a 110°-os pánt közel tartja az ajtót a korpuszhoz (90°-nál ~3 mm), a 155°-os beugrás
+  nélküli pánt 90°-nál a korpuszoldal síkjáig viszi, a 170°-os messze előre tolja (90°-nál ~17 mm,
+  teljes nyitásnál ~21 mm hézag). Az ajtó a pánt teljes szögéig nyílik (nincs 130°-os korlát), a
+  falak továbbra is megállítják. A csuklókarok is a valós helyzetükben mozognak.
+- Pántos bukóajtó (és AVENTOS HK pántokkal) ugyanígy, függőleges síkban.
+- Pántválasztó (Vasalat fül): élő felülnézeti ábra a nyitási pályáról, a hézaggal 90°-nál és teljes
+  nyitásnál.
+- Feltöltés: 1_webtarhely_aldomain teljes tartalma (új pánt-modellek a blum3d mappában).
+  Adatbázis és CRM: nem változott.
+
+KORÁBBI FRISSÍTÉS (2026-12-17: Blum CAD-ellenőrzés, teszt vasalatok törlése)
 - Blum CAD: 87 új modell a feltöltött zip-ekből (AVENTOS HK top / HK-S ház, TIP-ON, BLUMOTION
   ajtócsillapító, AMBIA-LINE keretek és evőeszköztartók, ORGA-LINE tálcák, fém belső előlap-profilok,
   SERVO-DRIVE, kiegészítők). A 3D-ben már a Blum modell látszik: AMBIA-LINE betétek, TIP-ON ajtónál /
